@@ -1293,10 +1293,34 @@ html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-pa
 html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] {
   background: var(--upkeep-bg-elevated) !important;
   border-bottom: 1px solid var(--upkeep-border) !important;
-  padding: 6px 10px !important;
+  padding: 5px 8px !important;
   gap: 4px !important;
   flex-wrap: nowrap !important;
   border-radius: 0 !important;
+}
+
+/* Hide floating drag grip while docked in left rail to reclaim space for the title */
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] .gl-grip,
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] > svg:first-child,
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] > :first-child:not(button):not(:last-child) > svg:first-child {
+  display: none !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 2px !important;
+  flex-shrink: 0 !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] button {
+  width: 21px !important;
+  height: 21px !important;
+  min-width: 21px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
 }
 
 html[data-upkeep-active="true"] [data-gamelog-panel] .gl-title {
@@ -2462,10 +2486,39 @@ html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [aria-label="Pa
 
 html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] {
   padding: 4px 6px !important;
+  gap: 4px !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child {
+  gap: 1px !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] button {
+  width: 19px !important;
+  height: 19px !important;
+  min-width: 19px !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] button svg {
+  width: 12px !important;
+  height: 12px !important;
 }
 
 html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] .gl-title {
+  font-size: 0 !important;
+  line-height: 1 !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  flex-shrink: 0 !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] .gl-title::before {
+  content: 'Log';
   font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.03em !important;
+  color: var(--upkeep-text-primary) !important;
+  white-space: nowrap !important;
 }
 
 html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] .gl-row {
