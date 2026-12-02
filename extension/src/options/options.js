@@ -1,6 +1,67 @@
 (() => {
   const extApi = globalThis.browser ?? globalThis.chrome;
   const STORAGE_KEY = 'upkeep_config_v2';
+  const LAYOUTS_STORAGE_KEY = 'upkeep_window_layouts_v1';
+
+  const DEFAULT_WINDOW_ZONES = {
+    stack: { persistPosition: true, persistSize: true, persistState: false },
+    myGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    oppGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    myExile: { persistPosition: true, persistSize: true, persistState: false },
+    oppExile: { persistPosition: true, persistSize: true, persistState: false },
+    myLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    oppLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    gamelog: { persistPosition: true, persistSize: true, persistState: true },
+    revealTracker: { persistPosition: true, persistSize: true, persistState: false },
+  };
+
+  const DEFAULT_WINDOW_PERSISTENCE = {
+    enabled: true,
+    autoSwitchScope: 'manual',
+    activeProfileId: 'default',
+    zones: structuredClone(DEFAULT_WINDOW_ZONES),
+  };
+
+  const WINDOW_ZONE_ROWS = [
+    { id: 'stack', label: 'The Stack', hint: 'Floating spells & abilities stack', hasState: false },
+    { id: 'myGraveyard', label: 'Your Graveyard', hint: 'Native pop-out window (Pop out)', hasState: true },
+    { id: 'oppGraveyard', label: 'Opponent Graveyard', hint: 'Native pop-out window (Pop out)', hasState: true },
+    { id: 'myExile', label: 'Your Exile', hint: 'Native pop-out window (Pop out)', hasState: true },
+    { id: 'oppExile', label: 'Opponent Exile', hint: 'Native pop-out window (Pop out)', hasState: true },
+    { id: 'myLibrary', label: 'Your Library', hint: 'Native pop-out window (Pop out)', hasState: true },
+    { id: 'oppLibrary', label: 'Opponent Library', hint: 'Native pop-out window (Pop out)', hasState: true },
+    { id: 'gamelog', label: 'Game Log', hint: 'Persists Docked / Floating / Closed state', hasState: true },
+    { id: 'revealTracker', label: 'Revealed Cards', hint: 'Floating revealed cards tracker', hasState: false },
+  ];
+
+  const WP_ENABLED_OPTIONS = [
+    { id: true, label: 'Enabled' },
+    { id: false, label: 'Disabled' },
+  ];
+
+  const WP_SCOPE_OPTIONS = [
+    { id: 'manual', label: 'Manual' },
+    { id: 'format', label: 'Auto: Format' },
+    { id: 'deck', label: 'Auto: Deck' },
+  ];
+
+  function createDefaultLayoutsStore() {
+    return {
+      version: 1,
+      lastMatchContext: { format: '', deckKey: '', deckLabel: '' },
+      profiles: {
+        default: {
+          id: 'default',
+          name: 'Default Layout',
+          scope: 'global',
+          matchKey: '',
+          updatedAt: 0,
+          windows: {},
+          rawKeys: {},
+        },
+      },
+    };
+  }
 
   const COLOR_PRESETS = {
     none: {
@@ -122,14 +183,18 @@
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     colors: { ...COLOR_PRESETS.none },
+    windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
     selectors: { ...DEFAULT_SELECTORS },
   };
+  let layoutsStore = createDefaultLayoutsStore();
 
   const colorControlRefs = new Map();
   const selectorInputRefs = new Map();
   const presetButtonRefs = new Map();
   const bfStyleButtonRefs = new Map();
   const bfTextureButtonRefs = new Map();
+  const wpEnabledButtonRefs = new Map();
+  const wpScopeButtonRefs = new Map();
   let statusTimer = null;
 
   function sanitizeHex(val, fallback) {
@@ -149,16 +214,77 @@
     }, 2800);
   }
 
+  function mergeWindowPersistence(savedWp) {
+    const wp = savedWp && typeof savedWp === 'object' ? savedWp : {};
+    const zones = {};
+    for (const [zoneId, defRule] of Object.entries(DEFAULT_WINDOW_ZONES)) {
+      const r = wp.zones && typeof wp.zones[zoneId] === 'object' ? wp.zones[zoneId] : {};
+      zones[zoneId] = {
+        persistPosition: typeof r.persistPosition === 'boolean' ? r.persistPosition : defRule.persistPosition,
+        persistSize: typeof r.persistSize === 'boolean' ? r.persistSize : defRule.persistSize,
+        persistState: typeof r.persistState === 'boolean' ? r.persistState : defRule.persistState,
+      };
+    }
+    return {
+      enabled: wp.enabled !== false,
+      autoSwitchScope: wp.autoSwitchScope === 'format' || wp.autoSwitchScope === 'deck' ? wp.autoSwitchScope : 'manual',
+      activeProfileId:
+        typeof wp.activeProfileId === 'string' && wp.activeProfileId.trim() ? wp.activeProfileId.trim() : 'default',
+      zones,
+    };
+  }
+
+  function normalizeLayoutsStore(raw) {
+    const base = createDefaultLayoutsStore();
+    if (!raw || typeof raw !== 'object') return base;
+    const profiles = {};
+    if (raw.profiles && typeof raw.profiles === 'object') {
+      for (const [id, p] of Object.entries(raw.profiles)) {
+        if (!p || typeof p !== 'object') continue;
+        const cleanId = String(p.id || id || '').trim();
+        if (!cleanId) continue;
+        profiles[cleanId] = {
+          id: cleanId,
+          name: String(p.name || (cleanId === 'default' ? 'Default Layout' : cleanId)).trim(),
+          scope: p.scope === 'format' || p.scope === 'deck' ? p.scope : 'global',
+          matchKey: String(p.matchKey || '').trim(),
+          updatedAt: Number(p.updatedAt) || 0,
+          windows: p.windows && typeof p.windows === 'object' ? structuredClone(p.windows) : {},
+          rawKeys: p.rawKeys && typeof p.rawKeys === 'object' ? structuredClone(p.rawKeys) : {},
+        };
+      }
+    }
+    if (!profiles.default) profiles.default = base.profiles.default;
+    return {
+      version: 1,
+      lastMatchContext:
+        raw.lastMatchContext && typeof raw.lastMatchContext === 'object'
+          ? {
+              format: String(raw.lastMatchContext.format || ''),
+              deckKey: String(raw.lastMatchContext.deckKey || ''),
+              deckLabel: String(raw.lastMatchContext.deckLabel || ''),
+            }
+          : base.lastMatchContext,
+      profiles,
+    };
+  }
+
   async function loadStored() {
+    let cfg = null;
     try {
-      const localRes = await extApi?.storage?.local?.get?.(STORAGE_KEY);
-      if (localRes && localRes[STORAGE_KEY]) return localRes[STORAGE_KEY];
+      const localRes = await extApi?.storage?.local?.get?.([STORAGE_KEY, LAYOUTS_STORAGE_KEY]);
+      if (localRes && localRes[STORAGE_KEY]) cfg = localRes[STORAGE_KEY];
+      if (localRes && localRes[LAYOUTS_STORAGE_KEY]) {
+        layoutsStore = normalizeLayoutsStore(localRes[LAYOUTS_STORAGE_KEY]);
+      }
     } catch (_) {}
-    try {
-      const syncRes = await extApi?.storage?.sync?.get?.(STORAGE_KEY);
-      if (syncRes && syncRes[STORAGE_KEY]) return syncRes[STORAGE_KEY];
-    } catch (_) {}
-    return null;
+    if (!cfg) {
+      try {
+        const syncRes = await extApi?.storage?.sync?.get?.(STORAGE_KEY);
+        if (syncRes && syncRes[STORAGE_KEY]) cfg = syncRes[STORAGE_KEY];
+      } catch (_) {}
+    }
+    return cfg;
   }
 
   async function persist(message) {
@@ -167,6 +293,13 @@
     } catch (_) {}
     try {
       await extApi?.storage?.sync?.set?.({ [STORAGE_KEY]: current });
+    } catch (_) {}
+    if (message) showStatus(message);
+  }
+
+  async function persistLayouts(message) {
+    try {
+      await extApi?.storage?.local?.set?.({ [LAYOUTS_STORAGE_KEY]: layoutsStore });
     } catch (_) {}
     if (message) showStatus(message);
   }
@@ -413,6 +546,381 @@
     });
   }
 
+  function getSelectedProfile() {
+    const id = current.windowPersistence?.activeProfileId || 'default';
+    return layoutsStore.profiles[id] || layoutsStore.profiles.default;
+  }
+
+  function syncWpEnabledButtons() {
+    wpEnabledButtonRefs.forEach((btn, val) => {
+      const active = Boolean(current.windowPersistence?.enabled) === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderWpEnabledBar() {
+    const bar = document.getElementById('wp-enabled-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    wpEnabledButtonRefs.clear();
+    WP_ENABLED_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.windowPersistence.enabled = opt.id;
+        syncWpEnabledButtons();
+        renderWpZonesTable();
+        persist(opt.id ? 'Pop-out window persistence enabled.' : 'Pop-out window persistence disabled.');
+      });
+      bar.appendChild(btn);
+      wpEnabledButtonRefs.set(opt.id, btn);
+    });
+    syncWpEnabledButtons();
+  }
+
+  function syncWpScopeButtons() {
+    wpScopeButtonRefs.forEach((btn, id) => {
+      const active = (current.windowPersistence?.autoSwitchScope || 'manual') === id;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderWpScopeBar() {
+    const bar = document.getElementById('wp-scope-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    wpScopeButtonRefs.clear();
+    WP_SCOPE_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.windowPersistence.autoSwitchScope = opt.id;
+        syncWpScopeButtons();
+        persist(`Layout profile auto-switch set to ${opt.label}.`);
+      });
+      bar.appendChild(btn);
+      wpScopeButtonRefs.set(opt.id, btn);
+    });
+    syncWpScopeButtons();
+  }
+
+  function formatZoneSnapshot(saved) {
+    if (!saved || typeof saved !== 'object') return null;
+    const parts = [];
+    if (saved.position && Number.isFinite(saved.position.x) && Number.isFinite(saved.position.y)) {
+      parts.push(`${Math.round(saved.position.x)}, ${Math.round(saved.position.y)}`);
+    }
+    if (saved.size && Number.isFinite(saved.size.width) && Number.isFinite(saved.size.height)) {
+      parts.push(`${Math.round(saved.size.width)}×${Math.round(saved.size.height)}`);
+    }
+    if (saved.state) {
+      parts.push(saved.state.charAt(0).toUpperCase() + saved.state.slice(1));
+    }
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }
+
+  function renderWpMatchContext() {
+    const bar = document.getElementById('wp-match-context');
+    if (!bar) return;
+    const ctx = layoutsStore.lastMatchContext || {};
+    if (!ctx.format && !ctx.deckLabel) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+
+    const meta = document.createElement('div');
+    meta.className = 'wp-context-meta';
+    const tag = document.createElement('span');
+    tag.className = 'wp-context-tag';
+    tag.textContent = 'Detected Match';
+    const desc = document.createElement('span');
+    desc.textContent = [ctx.format, ctx.deckLabel].filter(Boolean).join(' · ');
+    meta.appendChild(tag);
+    meta.appendChild(desc);
+
+    const actions = document.createElement('div');
+    actions.className = 'wp-profile-actions';
+
+    if (ctx.format) {
+      const fmtBtn = document.createElement('button');
+      fmtBtn.type = 'button';
+      fmtBtn.className = 'btn-ghost';
+      fmtBtn.textContent = `Save Layout for ${ctx.format}`;
+      fmtBtn.addEventListener('click', () => {
+        createOrCloneProfile(`${ctx.format} Layout`, 'format', ctx.format, true);
+      });
+      actions.appendChild(fmtBtn);
+    }
+
+    if (ctx.deckLabel) {
+      const deckBtn = document.createElement('button');
+      deckBtn.type = 'button';
+      deckBtn.className = 'btn-ghost';
+      deckBtn.textContent = 'Save Layout for Deck';
+      deckBtn.addEventListener('click', () => {
+        createOrCloneProfile(ctx.deckLabel, 'deck', ctx.deckKey || ctx.deckLabel, true);
+      });
+      actions.appendChild(deckBtn);
+    }
+
+    bar.appendChild(meta);
+    bar.appendChild(actions);
+  }
+
+  function renderWpProfilesSelect() {
+    const select = document.getElementById('wp-profile-select');
+    const delBtn = document.getElementById('btn-wp-delete-profile');
+    if (!select) return;
+    while (select.firstChild) select.removeChild(select.firstChild);
+
+    const profiles = Object.values(layoutsStore.profiles);
+    profiles.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      const scopeLabel =
+        p.scope === 'format' && p.matchKey
+          ? ` [Format: ${p.matchKey}]`
+          : p.scope === 'deck' && p.matchKey
+          ? ` [Deck: ${p.matchKey}]`
+          : p.id === 'default'
+          ? ' [Global]'
+          : '';
+      const count = Object.keys(p.windows || {}).length;
+      opt.textContent = `${p.name}${scopeLabel}${count > 0 ? ` — ${count} saved` : ''}`;
+      select.appendChild(opt);
+    });
+
+    const activeId = layoutsStore.profiles[current.windowPersistence.activeProfileId]
+      ? current.windowPersistence.activeProfileId
+      : 'default';
+    current.windowPersistence.activeProfileId = activeId;
+    select.value = activeId;
+    if (delBtn) delBtn.hidden = activeId === 'default';
+  }
+
+  function renderWpZonesTable() {
+    const tbody = document.getElementById('wp-zones-tbody');
+    if (!tbody) return;
+    while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+
+    const wpEnabled = Boolean(current.windowPersistence?.enabled);
+    const profile = getSelectedProfile();
+
+    WINDOW_ZONE_ROWS.forEach((rowMeta) => {
+      const rule = current.windowPersistence.zones[rowMeta.id] || DEFAULT_WINDOW_ZONES[rowMeta.id];
+      const saved = profile?.windows?.[rowMeta.id];
+      const tr = document.createElement('tr');
+      if (!wpEnabled) tr.className = 'is-disabled';
+
+      const tdName = document.createElement('td');
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'wp-zone-name';
+      nameSpan.textContent = rowMeta.label;
+      const subSpan = document.createElement('span');
+      subSpan.className = 'wp-zone-sub';
+      subSpan.textContent = rowMeta.hint;
+      tdName.appendChild(nameSpan);
+      tdName.appendChild(subSpan);
+      tr.appendChild(tdName);
+
+      const makeCheckCell = (fieldKey, enabledCell) => {
+        const td = document.createElement('td');
+        td.className = 'wp-col-center';
+        if (!enabledCell) {
+          const na = document.createElement('span');
+          na.className = 'wp-na';
+          na.textContent = '—';
+          td.appendChild(na);
+          return td;
+        }
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = Boolean(rule[fieldKey]);
+        cb.disabled = !wpEnabled;
+        cb.setAttribute('aria-label', `${rowMeta.label} ${fieldKey}`);
+        cb.addEventListener('change', () => {
+          current.windowPersistence.zones[rowMeta.id] = {
+            ...rule,
+            [fieldKey]: cb.checked,
+          };
+          persist(`Updated ${rowMeta.label} persistence.`);
+        });
+        td.appendChild(cb);
+        return td;
+      };
+
+      tr.appendChild(makeCheckCell('persistPosition', true));
+      tr.appendChild(makeCheckCell('persistSize', true));
+      tr.appendChild(makeCheckCell('persistState', rowMeta.hasState));
+
+      const tdSnap = document.createElement('td');
+      const snapWrap = document.createElement('div');
+      snapWrap.className = 'wp-snapshot-cell';
+      const snapText = document.createElement('span');
+      const formatted = formatZoneSnapshot(saved);
+      snapText.className = formatted ? 'wp-snapshot-text' : 'wp-snapshot-text is-empty';
+      snapText.textContent = formatted || 'Not saved yet';
+      snapWrap.appendChild(snapText);
+
+      if (formatted) {
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'wp-clear-zone';
+        clearBtn.title = `Clear saved ${rowMeta.label} layout in ${profile.name}`;
+        clearBtn.setAttribute('aria-label', `Clear saved ${rowMeta.label} layout`);
+        clearBtn.textContent = '×';
+        clearBtn.addEventListener('click', () => {
+          delete profile.windows[rowMeta.id];
+          profile.updatedAt = Date.now();
+          renderWpProfilesSelect();
+          renderWpZonesTable();
+          persistLayouts(`Cleared saved ${rowMeta.label} layout.`);
+        });
+        snapWrap.appendChild(clearBtn);
+      }
+
+      tdSnap.appendChild(snapWrap);
+      tr.appendChild(tdSnap);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function createOrCloneProfile(name, scope, matchKey, cloneFromCurrent) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return;
+    const baseSlug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 28) || 'profile';
+    let id = baseSlug;
+    let n = 2;
+    while (layoutsStore.profiles[id]) {
+      id = `${baseSlug}-${n++}`;
+    }
+    const source = cloneFromCurrent ? getSelectedProfile() : null;
+    layoutsStore.profiles[id] = {
+      id,
+      name: cleanName,
+      scope: scope === 'format' || scope === 'deck' ? scope : 'global',
+      matchKey: scope === 'global' ? '' : String(matchKey || '').trim(),
+      updatedAt: Date.now(),
+      windows: source ? structuredClone(source.windows || {}) : {},
+      rawKeys: source ? structuredClone(source.rawKeys || {}) : {},
+    };
+    current.windowPersistence.activeProfileId = id;
+    if (scope === 'format' && current.windowPersistence.autoSwitchScope === 'manual') {
+      current.windowPersistence.autoSwitchScope = 'format';
+      syncWpScopeButtons();
+    } else if (scope === 'deck' && current.windowPersistence.autoSwitchScope !== 'deck') {
+      current.windowPersistence.autoSwitchScope = 'deck';
+      syncWpScopeButtons();
+    }
+    renderWpProfilesSelect();
+    renderWpZonesTable();
+    persistLayouts();
+    persist(`Created layout profile "${cleanName}".`);
+  }
+
+  function setupWindowPersistenceEvents() {
+    const profileSelect = document.getElementById('wp-profile-select');
+    const newBtn = document.getElementById('btn-wp-new-profile');
+    const clearBtn = document.getElementById('btn-wp-clear-profile');
+    const delBtn = document.getElementById('btn-wp-delete-profile');
+    const form = document.getElementById('wp-new-profile-form');
+    const cancelBtn = document.getElementById('btn-wp-cancel-new');
+    const nameInput = document.getElementById('wp-new-name');
+    const scopeSelect = document.getElementById('wp-new-scope');
+    const matchWrap = document.getElementById('wp-new-match-wrap');
+    const matchInput = document.getElementById('wp-new-match');
+    const cloneCheck = document.getElementById('wp-new-clone');
+
+    profileSelect?.addEventListener('change', () => {
+      current.windowPersistence.activeProfileId = profileSelect.value || 'default';
+      renderWpProfilesSelect();
+      renderWpZonesTable();
+      persist(`Switched active layout profile to "${getSelectedProfile().name}".`);
+    });
+
+    scopeSelect?.addEventListener('change', () => {
+      const isGlobal = scopeSelect.value === 'global';
+      if (matchWrap) matchWrap.hidden = isGlobal;
+      if (!isGlobal && matchInput && !matchInput.value) {
+        const ctx = layoutsStore.lastMatchContext || {};
+        matchInput.value = scopeSelect.value === 'format' ? ctx.format || '' : ctx.deckLabel || '';
+      }
+    });
+
+    newBtn?.addEventListener('click', () => {
+      if (!form) return;
+      form.hidden = !form.hidden;
+      if (!form.hidden && nameInput) {
+        nameInput.value = '';
+        if (scopeSelect) scopeSelect.value = 'global';
+        if (matchWrap) matchWrap.hidden = true;
+        if (matchInput) matchInput.value = '';
+        nameInput.focus();
+      }
+    });
+
+    cancelBtn?.addEventListener('click', () => {
+      if (form) form.hidden = true;
+    });
+
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = nameInput?.value?.trim() || '';
+      const scope = scopeSelect?.value || 'global';
+      const matchKey = matchInput?.value?.trim() || '';
+      if (!name) return;
+      createOrCloneProfile(name, scope, matchKey, Boolean(cloneCheck?.checked));
+      form.hidden = true;
+    });
+
+    clearBtn?.addEventListener('click', () => {
+      const profile = getSelectedProfile();
+      profile.windows = {};
+      profile.rawKeys = {};
+      profile.updatedAt = Date.now();
+      renderWpProfilesSelect();
+      renderWpZonesTable();
+      persistLayouts(`Reset all saved window positions in "${profile.name}".`);
+    });
+
+    delBtn?.addEventListener('click', () => {
+      const id = current.windowPersistence.activeProfileId;
+      if (!id || id === 'default') return;
+      const oldName = layoutsStore.profiles[id]?.name || id;
+      delete layoutsStore.profiles[id];
+      current.windowPersistence.activeProfileId = 'default';
+      renderWpProfilesSelect();
+      renderWpZonesTable();
+      persistLayouts();
+      persist(`Deleted layout profile "${oldName}".`);
+    });
+
+    document.getElementById('btn-reset-wp-rules')?.addEventListener('click', () => {
+      current.windowPersistence = {
+        ...structuredClone(DEFAULT_WINDOW_PERSISTENCE),
+        activeProfileId: current.windowPersistence.activeProfileId || 'default',
+      };
+      syncWpEnabledButtons();
+      syncWpScopeButtons();
+      renderWpZonesTable();
+      persist('Pop-out window persistence rules reset to defaults.');
+    });
+  }
+
   async function init() {
     const saved = await loadStored();
     if (saved && typeof saved === 'object') {
@@ -430,15 +938,32 @@
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
         colors: mergedColors,
+        windowPersistence: mergeWindowPersistence(saved.windowPersistence),
         selectors: { ...DEFAULT_SELECTORS, ...(saved.selectors || {}) },
       };
     }
+
+    renderWpEnabledBar();
+    renderWpScopeBar();
+    renderWpMatchContext();
+    renderWpProfilesSelect();
+    renderWpZonesTable();
+    setupWindowPersistenceEvents();
 
     renderPresets();
     renderBattlefieldStyles();
     renderBattlefieldTexture();
     renderColorGroups();
     renderSelectors();
+
+    extApi?.storage?.onChanged?.addListener?.((changes, area) => {
+      if (area === 'local' && changes[LAYOUTS_STORAGE_KEY]?.newValue) {
+        layoutsStore = normalizeLayoutsStore(changes[LAYOUTS_STORAGE_KEY].newValue);
+        renderWpMatchContext();
+        renderWpProfilesSelect();
+        renderWpZonesTable();
+      }
+    });
 
     document.getElementById('btn-reset-colors')?.addEventListener('click', () => {
       current.colorblindMode = 'none';
@@ -461,6 +986,7 @@
     });
 
     document.getElementById('btn-save')?.addEventListener('click', () => {
+      persistLayouts();
       persist('All settings saved.');
     });
   }

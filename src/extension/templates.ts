@@ -66,6 +66,7 @@ export function generateContentJs(config: UpkeepConfig): string {
       battlefieldStyle: config.battlefieldStyle,
       battlefieldTexture: config.battlefieldTexture,
       colors: config.colors,
+      windowPersistence: config.windowPersistence,
       shortcuts: config.shortcuts,
       selectors: config.selectors,
     },

@@ -1,4 +1,44 @@
-import type { ColorblindMode, UpkeepColors, UpkeepConfig } from './types';
+import type {
+  ColorblindMode,
+  UpkeepColors,
+  UpkeepConfig,
+  WindowPersistenceConfig,
+  WindowZoneId,
+} from './types';
+
+export const WINDOW_ZONE_ROWS: {
+  id: WindowZoneId;
+  label: string;
+  hint: string;
+  hasState: boolean;
+}[] = [
+  { id: 'stack', label: 'The Stack', hint: 'Pile de sorts & capacités flottante', hasState: false },
+  { id: 'myGraveyard', label: 'Your Graveyard', hint: 'Fenêtre pop-out native de votre cimetière', hasState: true },
+  { id: 'oppGraveyard', label: 'Opponent Graveyard', hint: 'Fenêtre pop-out native du cimetière adverse', hasState: true },
+  { id: 'myExile', label: 'Your Exile', hint: 'Fenêtre pop-out native de votre exil', hasState: true },
+  { id: 'oppExile', label: 'Opponent Exile', hint: 'Fenêtre pop-out native de l’exil adverse', hasState: true },
+  { id: 'myLibrary', label: 'Your Library', hint: 'Fenêtre pop-out native de votre bibliothèque', hasState: true },
+  { id: 'oppLibrary', label: 'Opponent Library', hint: 'Fenêtre pop-out native de la bibliothèque adverse', hasState: true },
+  { id: 'gamelog', label: 'Game Log', hint: 'État Docked / Floating / Closed entre les parties', hasState: true },
+  { id: 'revealTracker', label: 'Revealed Cards', hint: 'Suivi flottant des cartes révélées', hasState: false },
+];
+
+export const DEFAULT_WINDOW_PERSISTENCE: WindowPersistenceConfig = {
+  enabled: true,
+  autoSwitchScope: 'manual',
+  activeProfileId: 'default',
+  zones: {
+    stack: { persistPosition: true, persistSize: true, persistState: false },
+    myGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    oppGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    myExile: { persistPosition: true, persistSize: true, persistState: false },
+    oppExile: { persistPosition: true, persistSize: true, persistState: false },
+    myLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    oppLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    gamelog: { persistPosition: true, persistSize: true, persistState: true },
+    revealTracker: { persistPosition: true, persistSize: true, persistState: false },
+  },
+};
 
 export const COLOR_PRESETS: Record<ColorblindMode, UpkeepColors> = {
   none: {
@@ -172,6 +212,7 @@ export const DEFAULT_UPKEEP_CONFIG: UpkeepConfig = {
   battlefieldStyle: 'solid',
   battlefieldTexture: true,
   colors: { ...COLOR_PRESETS.none },
+  windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
   shortcuts: {
     toggleLogs: 'l',
     toggleGraveyard: 'g',

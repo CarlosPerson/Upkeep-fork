@@ -1,6 +1,98 @@
 (() => {
   const extApi = globalThis.browser ?? globalThis.chrome;
   const STORAGE_KEY = 'upkeep_config_v2';
+  const LAYOUTS_STORAGE_KEY = 'upkeep_window_layouts_v1';
+  const WP_RULES_LS_KEY = 'upkeep_wp_rules_v1';
+
+  const DEFAULT_WINDOW_ZONES = {
+    stack: { persistPosition: true, persistSize: true, persistState: false },
+    myGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    oppGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    myExile: { persistPosition: true, persistSize: true, persistState: false },
+    oppExile: { persistPosition: true, persistSize: true, persistState: false },
+    myLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    oppLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    gamelog: { persistPosition: true, persistSize: true, persistState: true },
+    revealTracker: { persistPosition: true, persistSize: true, persistState: false },
+  };
+
+  const DEFAULT_WINDOW_PERSISTENCE = {
+    enabled: true,
+    autoSwitchScope: 'manual',
+    activeProfileId: 'default',
+    zones: structuredClone(DEFAULT_WINDOW_ZONES),
+  };
+
+  const WINDOW_ZONE_META = {
+    stack: {
+      sessionKey: 'wr-stack-geometry',
+      popoutSelector: '[data-stack-panel], [data-zone="stack-display"]',
+    },
+    myGraveyard: {
+      sessionKey: 'wr-zone-popout-me:graveyard',
+      buttonSelector: 'button[data-zone-anchor="my-graveyard"]',
+      popoutSelector: '[data-zone="zone-popout-me:graveyard-display"]',
+      isPopoutZone: true,
+    },
+    oppGraveyard: {
+      sessionKey: 'wr-zone-popout-opp:graveyard',
+      buttonSelector: 'button[data-zone-anchor="opp-graveyard"]',
+      popoutSelector: '[data-zone="zone-popout-opp:graveyard-display"]',
+      isPopoutZone: true,
+    },
+    myExile: {
+      sessionKey: 'wr-zone-popout-me:exile',
+      buttonSelector: 'button[data-zone-anchor="my-exile"]',
+      popoutSelector: '[data-zone="zone-popout-me:exile-display"]',
+      isPopoutZone: true,
+    },
+    oppExile: {
+      sessionKey: 'wr-zone-popout-opp:exile',
+      buttonSelector: 'button[data-zone-anchor="opp-exile"]',
+      popoutSelector: '[data-zone="zone-popout-opp:exile-display"]',
+      isPopoutZone: true,
+    },
+    myLibrary: {
+      sessionKey: 'wr-zone-popout-me:library',
+      buttonSelector: 'button[data-zone-anchor="my-library"]',
+      popoutSelector: '[data-zone="zone-popout-me:library-display"]',
+      isPopoutZone: true,
+    },
+    oppLibrary: {
+      sessionKey: 'wr-zone-popout-opp:library',
+      buttonSelector: 'button[data-zone-anchor="opp-library"]',
+      popoutSelector: '[data-zone="zone-popout-opp:library-display"]',
+      isPopoutZone: true,
+    },
+    gamelog: {
+      sessionKey: 'wr-gamelog-geometry',
+      popoutSelector: '[data-gamelog-panel], [data-zone="gamelog-display"]',
+    },
+    revealTracker: {
+      sessionKey: 'wr-reveal-tracker-geometry',
+      popoutSelector: '[data-reveal-tracker-panel], [data-zone="reveal-tracker-display"]',
+    },
+  };
+
+  const POPOUT_ZONE_IDS = ['myGraveyard', 'oppGraveyard', 'myExile', 'oppExile', 'myLibrary', 'oppLibrary'];
+
+  function createDefaultLayoutsStore() {
+    return {
+      version: 1,
+      lastMatchContext: { format: '', deckKey: '', deckLabel: '' },
+      profiles: {
+        default: {
+          id: 'default',
+          name: 'Default Layout',
+          scope: 'global',
+          matchKey: '',
+          updatedAt: 0,
+          windows: {},
+          rawKeys: {},
+        },
+      },
+    };
+  }
 
   const COLOR_PRESETS = {
     none: {
@@ -68,6 +160,7 @@
     colors: { ...COLOR_PRESETS.none },
     logsWidth: 278,
     graveyardWidth: 268,
+    windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
     shortcuts: { toggleLogs: 'l', toggleGraveyard: 'g', toggleTheme: 'u' },
     selectors: {
       gameRoot: '[data-testid="game-root"], .wr-game-grid',
@@ -159,6 +252,14 @@
   };
 
   let peekInFlight = false;
+  let popoutInFlight = false;
+  let layoutsStore = createDefaultLayoutsStore();
+  let liveMatchContext = { format: '', deckKey: '', deckLabel: '' };
+  let resolvedProfileId = 'default';
+  let pendingAutoPopouts = new Set();
+  let prevOpenPopouts = new Set();
+  let matchStartedAt = 0;
+  let layoutsSaveTimer = null;
   let domObserver = null;
   let resizeObserver = null;
   let syncRaf = 0;
@@ -450,6 +551,32 @@
     return luminance > 155 ? '#0b0e14' : '#ffffff';
   }
 
+  function mergeWindowPersistence(savedWp) {
+    const wp = savedWp && typeof savedWp === 'object' ? savedWp : {};
+    const mergedZones = {};
+    for (const [zoneId, defRule] of Object.entries(DEFAULT_WINDOW_ZONES)) {
+      const savedRule = wp.zones && typeof wp.zones[zoneId] === 'object' ? wp.zones[zoneId] : {};
+      mergedZones[zoneId] = {
+        persistPosition:
+          typeof savedRule.persistPosition === 'boolean' ? savedRule.persistPosition : defRule.persistPosition,
+        persistSize:
+          typeof savedRule.persistSize === 'boolean' ? savedRule.persistSize : defRule.persistSize,
+        persistState:
+          typeof savedRule.persistState === 'boolean' ? savedRule.persistState : defRule.persistState,
+      };
+    }
+    const autoSwitchScope =
+      wp.autoSwitchScope === 'format' || wp.autoSwitchScope === 'deck' ? wp.autoSwitchScope : 'manual';
+    const activeProfileId =
+      typeof wp.activeProfileId === 'string' && wp.activeProfileId.trim() ? wp.activeProfileId.trim() : 'default';
+    return {
+      enabled: wp.enabled !== false,
+      autoSwitchScope,
+      activeProfileId,
+      zones: mergedZones,
+    };
+  }
+
   function mergeConfig(saved) {
     if (!saved || typeof saved !== 'object') return structuredClone(DEFAULT_CONFIG);
     const cbMode = Object.prototype.hasOwnProperty.call(COLOR_PRESETS, saved.colorblindMode)
@@ -468,9 +595,400 @@
       battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: saved.battlefieldTexture !== false,
       colors: mergedColors,
+      windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       shortcuts: { ...DEFAULT_CONFIG.shortcuts, ...(saved.shortcuts || {}) },
       selectors: { ...DEFAULT_CONFIG.selectors, ...(saved.selectors || {}) },
     };
+  }
+
+  function normalizeLayoutsStore(raw) {
+    const base = createDefaultLayoutsStore();
+    if (!raw || typeof raw !== 'object') return base;
+    const profiles = {};
+    if (raw.profiles && typeof raw.profiles === 'object') {
+      for (const [id, p] of Object.entries(raw.profiles)) {
+        if (!p || typeof p !== 'object') continue;
+        const cleanId = String(p.id || id || '').trim();
+        if (!cleanId) continue;
+        profiles[cleanId] = {
+          id: cleanId,
+          name: String(p.name || (cleanId === 'default' ? 'Default Layout' : cleanId)).trim(),
+          scope: p.scope === 'format' || p.scope === 'deck' ? p.scope : 'global',
+          matchKey: String(p.matchKey || '').trim(),
+          updatedAt: Number(p.updatedAt) || 0,
+          windows: p.windows && typeof p.windows === 'object' ? structuredClone(p.windows) : {},
+          rawKeys: p.rawKeys && typeof p.rawKeys === 'object' ? structuredClone(p.rawKeys) : {},
+        };
+      }
+    }
+    if (!profiles.default) {
+      profiles.default = base.profiles.default;
+    }
+    return {
+      version: 1,
+      lastMatchContext:
+        raw.lastMatchContext && typeof raw.lastMatchContext === 'object'
+          ? {
+              format: String(raw.lastMatchContext.format || ''),
+              deckKey: String(raw.lastMatchContext.deckKey || ''),
+              deckLabel: String(raw.lastMatchContext.deckLabel || ''),
+            }
+          : base.lastMatchContext,
+      profiles,
+    };
+  }
+
+  function isWindowPersistenceActive() {
+    return Boolean(config.enabled && config.windowPersistence?.enabled);
+  }
+
+  function resolveActiveProfileId() {
+    const wp = config.windowPersistence || DEFAULT_WINDOW_PERSISTENCE;
+    const profiles = layoutsStore.profiles || {};
+    const list = Object.values(profiles);
+
+    if (wp.autoSwitchScope === 'deck' && liveMatchContext.deckKey) {
+      const needle = liveMatchContext.deckKey.toLowerCase();
+      const exactDeck = list.find(
+        (p) => p.scope === 'deck' && p.matchKey && p.matchKey.toLowerCase() === needle
+      );
+      if (exactDeck) return exactDeck.id;
+      const partialDeck = list.find(
+        (p) =>
+          p.scope === 'deck' &&
+          p.matchKey &&
+          (needle.includes(p.matchKey.toLowerCase()) || p.matchKey.toLowerCase().includes(needle))
+      );
+      if (partialDeck) return partialDeck.id;
+    }
+
+    if ((wp.autoSwitchScope === 'format' || wp.autoSwitchScope === 'deck') && liveMatchContext.format) {
+      const fmtNeedle = liveMatchContext.format.toLowerCase();
+      const fmtMatch = list.find(
+        (p) => p.scope === 'format' && p.matchKey && p.matchKey.toLowerCase() === fmtNeedle
+      );
+      if (fmtMatch) return fmtMatch.id;
+    }
+
+    if (wp.activeProfileId && profiles[wp.activeProfileId]) {
+      return wp.activeProfileId;
+    }
+    return 'default';
+  }
+
+  function getActiveLayoutProfile() {
+    resolvedProfileId = resolveActiveProfileId();
+    if (!layoutsStore.profiles[resolvedProfileId]) {
+      layoutsStore.profiles.default = createDefaultLayoutsStore().profiles.default;
+      resolvedProfileId = 'default';
+    }
+    return layoutsStore.profiles[resolvedProfileId];
+  }
+
+  function mirrorWindowLayoutsToPageLocalStorage() {
+    try {
+      resolvedProfileId = resolveActiveProfileId();
+      window.localStorage.setItem(LAYOUTS_STORAGE_KEY, JSON.stringify(layoutsStore));
+      window.localStorage.setItem(
+        WP_RULES_LS_KEY,
+        JSON.stringify({
+          enabled: isWindowPersistenceActive(),
+          activeProfileId: config.windowPersistence?.activeProfileId || 'default',
+          resolvedProfileId,
+          autoSwitchScope: config.windowPersistence?.autoSwitchScope || 'manual',
+          zones: config.windowPersistence?.zones || DEFAULT_WINDOW_ZONES,
+        })
+      );
+    } catch (_) {}
+  }
+
+  function schedulePersistLayoutsStore() {
+    mirrorWindowLayoutsToPageLocalStorage();
+    if (layoutsSaveTimer) window.clearTimeout(layoutsSaveTimer);
+    layoutsSaveTimer = window.setTimeout(() => {
+      layoutsSaveTimer = null;
+      try {
+        extApi?.storage?.local?.set?.({ [LAYOUTS_STORAGE_KEY]: layoutsStore });
+      } catch (_) {}
+    }, 180);
+  }
+
+  function buildSessionEntriesForProfile(profile) {
+    const entries = {};
+    if (!isWindowPersistenceActive() || !profile) return entries;
+    const zonesCfg = config.windowPersistence?.zones || DEFAULT_WINDOW_ZONES;
+
+    for (const [zoneId, meta] of Object.entries(WINDOW_ZONE_META)) {
+      const rule = zonesCfg[zoneId];
+      const saved = profile.windows?.[zoneId];
+      if (!rule || !saved) continue;
+      if (!rule.persistPosition && !rule.persistSize) continue;
+      if (!saved.position && !saved.size) continue;
+      entries[meta.sessionKey] = {
+        position: saved.position || { x: 16, y: 64 },
+        size: saved.size || { width: 320, height: 280 },
+        userPlaced: Boolean(rule.persistPosition && saved.position),
+        userSized: Boolean(rule.persistSize && saved.size && saved.userSized !== false),
+      };
+    }
+
+    for (const [rawKey, saved] of Object.entries(profile.rawKeys || {})) {
+      if (!saved || !saved.position || !saved.size) continue;
+      entries[rawKey] = {
+        position: saved.position,
+        size: saved.size,
+        userPlaced: true,
+        userSized: saved.userSized !== false,
+      };
+    }
+    return entries;
+  }
+
+  function postHydrateSessionStorage(profile) {
+    if (!isWindowPersistenceActive()) return;
+    const target = profile || getActiveLayoutProfile();
+    const entries = buildSessionEntriesForProfile(target);
+    if (Object.keys(entries).length === 0) return;
+    window.postMessage(
+      {
+        source: 'upkeep-hydrator',
+        kind: 'apply-session-geometry',
+        entries,
+      },
+      window.location.origin
+    );
+  }
+
+  function recordWindowGeometry(sessionKey, zoneId, geometry) {
+    if (!isWindowPersistenceActive() || !geometry) return;
+    const profile = getActiveLayoutProfile();
+    const zonesCfg = config.windowPersistence?.zones || DEFAULT_WINDOW_ZONES;
+    const rule = zoneId ? zonesCfg[zoneId] : zonesCfg.oppGraveyard;
+    if (!rule || (!rule.persistPosition && !rule.persistSize)) return;
+
+    const now = Date.now();
+    if (zoneId && WINDOW_ZONE_META[zoneId]) {
+      const prev = profile.windows[zoneId] || {};
+      const nextEntry = { ...prev, updatedAt: now };
+      if (rule.persistPosition && geometry.position) {
+        nextEntry.position = {
+          x: Math.round(Number(geometry.position.x) || 0),
+          y: Math.round(Number(geometry.position.y) || 0),
+        };
+        nextEntry.userPlaced = true;
+      }
+      if (rule.persistSize && geometry.size) {
+        nextEntry.size = {
+          width: Math.round(Number(geometry.size.width) || 0),
+          height: Math.round(Number(geometry.size.height) || 0),
+        };
+        nextEntry.userSized = Boolean(geometry.userSized);
+      }
+      profile.windows[zoneId] = nextEntry;
+    }
+
+    if (sessionKey && (!zoneId || WINDOW_ZONE_META[zoneId]?.sessionKey !== sessionKey)) {
+      profile.rawKeys = profile.rawKeys || {};
+      profile.rawKeys[sessionKey] = {
+        position: geometry.position,
+        size: geometry.size,
+        userPlaced: Boolean(geometry.userPlaced),
+        userSized: Boolean(geometry.userSized),
+        updatedAt: now,
+      };
+    }
+
+    profile.updatedAt = now;
+    schedulePersistLayoutsStore();
+  }
+
+  function recordWindowState(zoneId, nextState) {
+    if (!isWindowPersistenceActive()) return;
+    const rule = config.windowPersistence?.zones?.[zoneId];
+    if (!rule || !rule.persistState) return;
+    const profile = getActiveLayoutProfile();
+    const prev = profile.windows[zoneId] || {};
+    if (prev.state === nextState) return;
+    const now = Date.now();
+    profile.windows[zoneId] = {
+      ...prev,
+      state: nextState,
+      updatedAt: now,
+    };
+    profile.updatedAt = now;
+    schedulePersistLayoutsStore();
+  }
+
+  function queuePersistedPopoutsForMatch() {
+    pendingAutoPopouts.clear();
+    prevOpenPopouts.clear();
+    if (!isWindowPersistenceActive() || !isGameRoute()) return;
+
+    const profile = getActiveLayoutProfile();
+    const zonesCfg = config.windowPersistence?.zones || DEFAULT_WINDOW_ZONES;
+
+    // Restore Game Log state (docked / floating / closed)
+    const logRule = zonesCfg.gamelog;
+    const savedLogState = profile.windows?.gamelog?.state;
+    if (logRule?.persistState && savedLogState) {
+      if (savedLogState === 'closed') {
+        userClosedLog = true;
+        userUndockedLog = false;
+      } else if (savedLogState === 'floating') {
+        userClosedLog = false;
+        userUndockedLog = true;
+      } else if (savedLogState === 'docked') {
+        userClosedLog = false;
+        userUndockedLog = false;
+      }
+    }
+
+    // Queue native zone pop-outs (graveyard, exile, library) that were popped out
+    for (const zoneId of POPOUT_ZONE_IDS) {
+      const rule = zonesCfg[zoneId];
+      if (!rule?.persistState) continue;
+      if (profile.windows?.[zoneId]?.state === 'popped') {
+        pendingAutoPopouts.add(zoneId);
+      }
+    }
+
+    postHydrateSessionStorage(profile);
+  }
+
+  function findPopoutElement(zoneId) {
+    const meta = WINDOW_ZONE_META[zoneId];
+    if (!meta?.popoutSelector) return null;
+    return querySafe(meta.popoutSelector);
+  }
+
+  function findZoneButtonForPopout(zoneId) {
+    if (zoneId === 'myGraveyard') return getGraveyardButton('self');
+    if (zoneId === 'oppGraveyard') return getGraveyardButton('opp');
+    const meta = WINDOW_ZONE_META[zoneId];
+    return meta?.buttonSelector ? querySafe(meta.buttonSelector) : null;
+  }
+
+  function trackOpenPopoutStates() {
+    if (!isWindowPersistenceActive() || !isGameRoute() || popoutInFlight) return;
+    const zonesCfg = config.windowPersistence?.zones || DEFAULT_WINDOW_ZONES;
+
+    for (const zoneId of POPOUT_ZONE_IDS) {
+      const el = findPopoutElement(zoneId);
+      const isOpen = Boolean(el);
+      const wasOpen = prevOpenPopouts.has(zoneId);
+
+      if (isOpen && !wasOpen) {
+        prevOpenPopouts.add(zoneId);
+        pendingAutoPopouts.delete(zoneId);
+        if (zonesCfg[zoneId]?.persistState) {
+          recordWindowState(zoneId, 'popped');
+        }
+        // Snapshot initial rect if no saved geometry exists yet
+        const profile = getActiveLayoutProfile();
+        if (!profile.windows?.[zoneId]?.position) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 80 && rect.height > 80) {
+            recordWindowGeometry(WINDOW_ZONE_META[zoneId].sessionKey, zoneId, {
+              position: { x: Math.round(rect.left), y: Math.round(rect.top) },
+              size: { width: Math.round(rect.width), height: Math.round(rect.height) },
+              userPlaced: true,
+              userSized: false,
+            });
+          }
+        }
+      } else if (!isOpen && wasOpen) {
+        prevOpenPopouts.delete(zoneId);
+        if (zonesCfg[zoneId]?.persistState) {
+          recordWindowState(zoneId, 'closed');
+        }
+      }
+    }
+  }
+
+  async function silentlyPopOutZone(zoneId) {
+    if (popoutInFlight || peekInFlight || isBlockingModalOpen()) return false;
+    if (findPopoutElement(zoneId)) {
+      pendingAutoPopouts.delete(zoneId);
+      prevOpenPopouts.add(zoneId);
+      return true;
+    }
+
+    const btn = findZoneButtonForPopout(zoneId);
+    if (!btn || btn.disabled) return false;
+
+    const preExistingDialogs = new Set(findOpenZoneDialogs());
+    if (preExistingDialogs.size > 0) return false;
+
+    // Make sure sessionStorage has the exact saved geometry right before Endstep mounts the popout
+    postHydrateSessionStorage(getActiveLayoutProfile());
+
+    popoutInFlight = true;
+    document.documentElement.dataset.upkeepPeekingGy = 'true';
+
+    let openedDialog = null;
+    let popped = false;
+
+    try {
+      btn.click();
+
+      const deadline = Date.now() + 480;
+      while (Date.now() < deadline) {
+        await new Promise((r) => window.setTimeout(r, 35));
+        const newDialogs = findOpenZoneDialogs().filter((d) => !preExistingDialogs.has(d));
+        for (const dlg of newDialogs) {
+          openedDialog = dlg;
+          const popBtn =
+            dlg.querySelector('button[title*="Detach this zone" i]') ||
+            Array.from(dlg.querySelectorAll('button')).find((b) =>
+              /^\s*pop\s*out\s*$/i.test((b.textContent || '').trim())
+            );
+          if (popBtn && !popBtn.disabled) {
+            popBtn.click();
+            popped = true;
+            break;
+          }
+        }
+        if (popped) break;
+      }
+
+      if (!popped && openedDialog) {
+        closeDialogElement(openedDialog);
+      }
+      await new Promise((r) => window.setTimeout(r, 55));
+    } finally {
+      delete document.documentElement.dataset.upkeepPeekingGy;
+      popoutInFlight = false;
+    }
+
+    pendingAutoPopouts.delete(zoneId);
+    if (popped || findPopoutElement(zoneId)) {
+      prevOpenPopouts.add(zoneId);
+    }
+    return popped;
+  }
+
+  function processPendingAutoPopouts() {
+    if (pendingAutoPopouts.size === 0) return;
+    if (!isWindowPersistenceActive() || !isGameRoute()) return;
+    if (popoutInFlight || peekInFlight || isBlockingModalOpen()) return;
+    if (Date.now() - matchStartedAt < 450) return;
+
+    for (const zoneId of Array.from(pendingAutoPopouts)) {
+      if (findPopoutElement(zoneId)) {
+        pendingAutoPopouts.delete(zoneId);
+        prevOpenPopouts.add(zoneId);
+        continue;
+      }
+      const btn = findZoneButtonForPopout(zoneId);
+      if (btn && !btn.disabled) {
+        silentlyPopOutZone(zoneId).then(() => {
+          if (pendingAutoPopouts.size > 0) {
+            window.setTimeout(scheduleSync, 140);
+          }
+        });
+        return;
+      }
+    }
   }
 
   async function saveConfigToStorage(nextConfig) {
@@ -488,7 +1006,32 @@
   window.addEventListener('message', (event) => {
     if (event.origin !== window.location.origin) return;
     const data = event.data;
-    if (!data || data.source !== 'upkeep-state' || data.kind !== 'graveyards') return;
+    if (!data || data.source !== 'upkeep-state') return;
+
+    if (data.kind === 'panel-geometry') {
+      recordWindowGeometry(data.key, data.zoneId, data.geometry);
+      return;
+    }
+
+    if (data.kind === 'match-context') {
+      const nextCtx = {
+        format: String(data.format || '').trim(),
+        deckKey: String(data.deckKey || '').trim(),
+        deckLabel: String(data.deckLabel || '').trim(),
+      };
+      const prevResolved = resolvedProfileId;
+      liveMatchContext = nextCtx;
+      layoutsStore.lastMatchContext = nextCtx;
+      const nextResolved = resolveActiveProfileId();
+      schedulePersistLayoutsStore();
+      if (nextResolved !== prevResolved) {
+        queuePersistedPopoutsForMatch();
+        scheduleSync();
+      }
+      return;
+    }
+
+    if (data.kind !== 'graveyards') return;
     if (!Array.isArray(data.players) || data.players.length === 0) return;
 
     const oppName = getOpponentName().toLowerCase();
@@ -577,12 +1120,13 @@
   function findOpenZoneDialogs() {
     const dialogs = Array.from(
       document.querySelectorAll(
-        '[role="dialog"]:not([data-zone="decision-surface"]), [data-radix-popper-content-wrapper], [data-zone*="graveyard" i]'
+        '[role="dialog"]:not([data-zone="decision-surface"]), [data-radix-popper-content-wrapper], [data-zone*="graveyard" i]:not([data-zone^="zone-popout-"])'
       )
     );
     return dialogs.filter((el) => {
       if (el.id === 'upkeep-graveyards-dock') return false;
       if (el.closest('#upkeep-graveyards-dock')) return false;
+      if (el.matches('[data-zone^="zone-popout-"]') || el.closest('[data-zone^="zone-popout-"]')) return false;
       const style = window.getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden') return false;
       return true;
@@ -1376,6 +1920,7 @@
     if (closeBtn) {
       closeBtn.addEventListener('click', () => {
         userClosedLog = true;
+        recordWindowState('gamelog', 'closed');
         window.setTimeout(scheduleSync, 40);
       });
     }
@@ -1392,6 +1937,7 @@
       dockBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         userUndockedLog = !userUndockedLog;
+        recordWindowState('gamelog', userUndockedLog ? 'floating' : 'docked');
         syncLogDockGeometry();
       });
       actionsBox.insertBefore(dockBtn, actionsBox.firstChild);
@@ -1743,8 +2289,13 @@
     const autoPassEl = pendingGroup?.querySelector('[aria-label="Pass priority shortcuts"]');
 
     const logPanel = querySafe(config.selectors.logsPanel);
+    const savedLogFloating = Boolean(
+      isWindowPersistenceActive() &&
+        config.windowPersistence?.zones?.gamelog?.persistState &&
+        getActiveLayoutProfile()?.windows?.gamelog?.state === 'floating'
+    );
     if (!logPanel) {
-      if (config.autoOpenLogsLeft && !userClosedLog && logAutoOpenAttempts < 8) {
+      if ((config.autoOpenLogsLeft || savedLogFloating) && !userClosedLog && logAutoOpenAttempts < 8) {
         const openBtn = findNativeLogOpenButton();
         if (openBtn) {
           logAutoOpenAttempts += 1;
@@ -1887,6 +2438,14 @@
 
     if (stackEl.dataset.upkeepPanel !== 'stack') {
       stackEl.dataset.upkeepPanel = 'stack';
+    }
+
+    // If Window Persistence has a saved Stack location, never let anchorStackTopLeft override it
+    if (isWindowPersistenceActive() && config.windowPersistence?.zones?.stack?.persistPosition) {
+      const savedStack = getActiveLayoutProfile()?.windows?.stack;
+      if (savedStack?.position) {
+        stackEl.dataset.upkeepUserMoved = 'true';
+      }
     }
 
     if (stackEl.dataset.upkeepDragBound !== 'true') {
@@ -2276,6 +2835,7 @@
     const key = isGameRoute() ? window.location.pathname : '';
     if (key === activeGameKey) return;
     activeGameKey = key;
+    matchStartedAt = Date.now();
     userClosedLog = false;
     userUndockedLog = false;
     logAutoOpenAttempts = 0;
@@ -2288,6 +2848,12 @@
     cardMetaCache.opp.clear();
     cardMetaCache.self.clear();
     cardMetaCache.any.clear();
+    if (key) {
+      queuePersistedPopoutsForMatch();
+    } else {
+      pendingAutoPopouts.clear();
+      prevOpenPopouts.clear();
+    }
     attachResizeObserver();
   }
 
@@ -2328,6 +2894,8 @@
     syncPhaseTimeline();
     renderGraveyardsDock();
     syncGameNoticesPosition();
+    trackOpenPopoutStates();
+    processPendingAutoPopouts();
   }
 
   function scheduleSync() {
@@ -2399,9 +2967,11 @@
         if (panel) {
           const closeBtn = panel.querySelector('button[aria-label*="close" i]');
           userClosedLog = true;
+          recordWindowState('gamelog', 'closed');
           closeBtn?.click();
         } else {
           userClosedLog = false;
+          recordWindowState('gamelog', userUndockedLog ? 'floating' : 'docked');
           const openBtn = findNativeLogOpenButton();
           openBtn?.click();
         }
@@ -2432,8 +3002,11 @@
   async function loadConfig() {
     let saved = null;
     try {
-      const localStored = await extApi?.storage?.local?.get?.(STORAGE_KEY);
+      const localStored = await extApi?.storage?.local?.get?.([STORAGE_KEY, LAYOUTS_STORAGE_KEY]);
       if (localStored && localStored[STORAGE_KEY]) saved = localStored[STORAGE_KEY];
+      if (localStored && localStored[LAYOUTS_STORAGE_KEY]) {
+        layoutsStore = normalizeLayoutsStore(localStored[LAYOUTS_STORAGE_KEY]);
+      }
     } catch (_) {}
 
     if (!saved) {
@@ -2447,12 +3020,40 @@
       config = mergeConfig(saved);
     }
 
+    mirrorWindowLayoutsToPageLocalStorage();
+    postHydrateSessionStorage(getActiveLayoutProfile());
+
     extApi?.storage?.onChanged?.addListener?.((changes, area) => {
-      if ((area !== 'local' && area !== 'sync') || !changes[STORAGE_KEY]) return;
-      const next = changes[STORAGE_KEY].newValue;
-      if (!next) return;
-      config = mergeConfig(next);
-      scheduleSync();
+      if (area !== 'local' && area !== 'sync') return;
+      let shouldResync = false;
+      let profileChanged = false;
+
+      if (changes[STORAGE_KEY]?.newValue) {
+        const prevProfile = config.windowPersistence?.activeProfileId;
+        const prevScope = config.windowPersistence?.autoSwitchScope;
+        config = mergeConfig(changes[STORAGE_KEY].newValue);
+        if (
+          config.windowPersistence?.activeProfileId !== prevProfile ||
+          config.windowPersistence?.autoSwitchScope !== prevScope
+        ) {
+          profileChanged = true;
+        }
+        shouldResync = true;
+      }
+
+      if (area === 'local' && changes[LAYOUTS_STORAGE_KEY]?.newValue) {
+        layoutsStore = normalizeLayoutsStore(changes[LAYOUTS_STORAGE_KEY].newValue);
+        shouldResync = true;
+      }
+
+      if (shouldResync) {
+        mirrorWindowLayoutsToPageLocalStorage();
+        postHydrateSessionStorage(getActiveLayoutProfile());
+        if (profileChanged && isGameRoute()) {
+          queuePersistedPopoutsForMatch();
+        }
+        scheduleSync();
+      }
     });
   }
 

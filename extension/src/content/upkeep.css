@@ -1204,6 +1204,9 @@ html[data-upkeep-active="true"] [aria-label="Pass priority shortcuts"] button[da
 html[data-upkeep-active="true"] [data-upkeep-panel="stack"],
 html[data-upkeep-active="true"] [data-stack-panel],
 html[data-upkeep-active="true"] [data-zone*="stack" i],
+html[data-upkeep-active="true"] [data-zone^="zone-popout-"],
+html[data-upkeep-active="true"] [data-reveal-tracker-panel],
+html[data-upkeep-active="true"] [data-zone="reveal-tracker-display"],
 html[data-upkeep-active="true"] [role="dialog"]:not([data-zone="decision-surface"]),
 html[data-upkeep-active="true"] [data-radix-popper-content-wrapper] > div,
 html[data-upkeep-active="true"] [role="menu"] {
@@ -1231,14 +1234,17 @@ html[data-upkeep-active="true"] [role="menu"] button:hover {
   color: #ffffff !important;
 }
 
-/* Titlebars inside The Stack & dialogs */
+/* Titlebars inside The Stack, native zone pop-outs & dialogs */
 html[data-upkeep-active="true"] [data-upkeep-panel="stack"] > div:first-child,
 html[data-upkeep-active="true"] [data-stack-panel] > div:first-child,
-html[data-upkeep-active="true"] [data-zone*="stack" i] > div:first-child {
+html[data-upkeep-active="true"] [data-zone*="stack" i] > div:first-child,
+html[data-upkeep-active="true"] [data-zone^="zone-popout-"] > div:first-child,
+html[data-upkeep-active="true"] [data-reveal-tracker-panel] > div:first-child {
   background: var(--upkeep-bg-elevated) !important;
   border-bottom: 1px solid var(--upkeep-border) !important;
   color: var(--upkeep-text-primary) !important;
   border-radius: 0 !important;
+  font-family: var(--upkeep-font-sans) !important;
 }
 
 /* Default position of The Stack: top-left corner of the battlefield until user drags it */

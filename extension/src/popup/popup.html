@@ -49,6 +49,16 @@
         <span>Anchor "The Stack" at top-left of board</span>
         <input type="checkbox" id="toggle-stack" />
       </label>
+      <label class="row">
+        <span>Persist pop-out window layouts</span>
+        <input type="checkbox" id="toggle-persist-windows" />
+      </label>
+      <label class="select-row" for="select-layout-profile" id="layout-profile-row">
+        <span>Layout profile</span>
+        <select id="select-layout-profile" class="select-input">
+          <option value="default">Default Layout</option>
+        </select>
+      </label>
 
       <div class="divider"></div>
       <div class="section-label">Readability</div>
@@ -123,7 +133,7 @@
       <div class="shortcuts-hint">
         Shortcuts: <kbd>U</kbd> On/Off · <kbd>G</kbd> Graveyards · <kbd>L</kbd> Logs
       </div>
-      <button type="button" id="btn-options" class="btn-secondary">Colors &amp; DOM Settings</button>
+      <button type="button" id="btn-options" class="btn-secondary">Windows, Colors &amp; DOM Settings</button>
       <a
         id="btn-donate"
         class="btn-donate"

@@ -1,6 +1,26 @@
 (() => {
   const extApi = globalThis.browser ?? globalThis.chrome;
   const STORAGE_KEY = 'upkeep_config_v2';
+  const LAYOUTS_STORAGE_KEY = 'upkeep_window_layouts_v1';
+
+  const DEFAULT_WINDOW_ZONES = {
+    stack: { persistPosition: true, persistSize: true, persistState: false },
+    myGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    oppGraveyard: { persistPosition: true, persistSize: true, persistState: true },
+    myExile: { persistPosition: true, persistSize: true, persistState: false },
+    oppExile: { persistPosition: true, persistSize: true, persistState: false },
+    myLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    oppLibrary: { persistPosition: true, persistSize: false, persistState: false },
+    gamelog: { persistPosition: true, persistSize: true, persistState: true },
+    revealTracker: { persistPosition: true, persistSize: true, persistState: false },
+  };
+
+  const DEFAULT_WINDOW_PERSISTENCE = {
+    enabled: true,
+    autoSwitchScope: 'manual',
+    activeProfileId: 'default',
+    zones: DEFAULT_WINDOW_ZONES,
+  };
 
   const COLOR_PRESETS = {
     none: {
@@ -108,9 +128,14 @@
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     colors: { ...COLOR_PRESETS.none },
+    windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
   };
 
-  let current = { ...DEFAULTS, colors: { ...COLOR_PRESETS.none } };
+  let current = {
+    ...DEFAULTS,
+    colors: { ...COLOR_PRESETS.none },
+    windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
+  };
   const swatchRefs = new Map();
   let activeColorKey = null;
   let editorHsv = { h: 0, s: 0.5, v: 0.5 };
@@ -165,6 +190,39 @@
   function getActivePresetPalette() {
     const presetKey = COLOR_PRESETS[current.colorblindMode] ? current.colorblindMode : 'none';
     return COLOR_PRESETS[presetKey];
+  }
+
+  async function loadLayoutsProfiles() {
+    try {
+      const res = await extApi?.storage?.local?.get?.(LAYOUTS_STORAGE_KEY);
+      const raw = res && res[LAYOUTS_STORAGE_KEY];
+      if (raw && raw.profiles && typeof raw.profiles === 'object') {
+        return raw.profiles;
+      }
+    } catch (_) {}
+    return {
+      default: { id: 'default', name: 'Default Layout', scope: 'global', matchKey: '' },
+    };
+  }
+
+  function mergeWindowPersistence(savedWp) {
+    const wp = savedWp && typeof savedWp === 'object' ? savedWp : {};
+    const zones = {};
+    for (const [zoneId, defRule] of Object.entries(DEFAULT_WINDOW_ZONES)) {
+      const r = wp.zones && typeof wp.zones[zoneId] === 'object' ? wp.zones[zoneId] : {};
+      zones[zoneId] = {
+        persistPosition: typeof r.persistPosition === 'boolean' ? r.persistPosition : defRule.persistPosition,
+        persistSize: typeof r.persistSize === 'boolean' ? r.persistSize : defRule.persistSize,
+        persistState: typeof r.persistState === 'boolean' ? r.persistState : defRule.persistState,
+      };
+    }
+    return {
+      enabled: wp.enabled !== false,
+      autoSwitchScope: wp.autoSwitchScope === 'format' || wp.autoSwitchScope === 'deck' ? wp.autoSwitchScope : 'manual',
+      activeProfileId:
+        typeof wp.activeProfileId === 'string' && wp.activeProfileId.trim() ? wp.activeProfileId.trim() : 'default',
+      zones,
+    };
   }
 
   async function loadStored() {
@@ -478,6 +536,7 @@
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
         colors: mergedColors,
+        windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       };
     }
 
@@ -501,6 +560,59 @@
     bindCheck('toggle-hud', 'highContrastHud');
     bindCheck('toggle-zoom', 'enableHoverZoom');
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
+
+    const persistWinEl = document.getElementById('toggle-persist-windows');
+    const profileSelect = document.getElementById('select-layout-profile');
+    const profileRow = document.getElementById('layout-profile-row');
+
+    const syncProfileRowState = () => {
+      const enabled = Boolean(current.windowPersistence?.enabled);
+      if (profileSelect) profileSelect.disabled = !enabled;
+      if (profileRow) profileRow.style.opacity = enabled ? '1' : '0.48';
+    };
+
+    if (persistWinEl) {
+      persistWinEl.checked = Boolean(current.windowPersistence?.enabled);
+      persistWinEl.addEventListener('change', () => {
+        current.windowPersistence = {
+          ...current.windowPersistence,
+          enabled: persistWinEl.checked,
+        };
+        syncProfileRowState();
+        save();
+      });
+    }
+
+    if (profileSelect) {
+      const profiles = await loadLayoutsProfiles();
+      while (profileSelect.firstChild) profileSelect.removeChild(profileSelect.firstChild);
+      const list = Object.values(profiles);
+      if (!profiles.default) {
+        list.unshift({ id: 'default', name: 'Default Layout', scope: 'global', matchKey: '' });
+      }
+      list.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        const suffix =
+          p.scope === 'format' && p.matchKey
+            ? ` (${p.matchKey})`
+            : p.scope === 'deck' && p.matchKey
+            ? ` (Deck)`
+            : '';
+        opt.textContent = `${p.name || p.id}${suffix}`;
+        profileSelect.appendChild(opt);
+      });
+      const wanted = current.windowPersistence?.activeProfileId || 'default';
+      profileSelect.value = profiles[wanted] ? wanted : 'default';
+      profileSelect.addEventListener('change', () => {
+        current.windowPersistence = {
+          ...current.windowPersistence,
+          activeProfileId: profileSelect.value || 'default',
+        };
+        save();
+      });
+    }
+    syncProfileRowState();
 
     const colorblindSelect = document.getElementById('select-colorblind');
     if (colorblindSelect) {

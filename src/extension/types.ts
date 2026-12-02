@@ -25,6 +25,30 @@ export interface UpkeepShortcuts {
 
 export type ColorblindMode = 'none' | 'deuteranopia' | 'tritanopia' | 'high-contrast';
 export type BattlefieldStyle = 'solid' | 'gradient';
+export type WindowAutoSwitchScope = 'manual' | 'format' | 'deck';
+export type WindowZoneId =
+  | 'stack'
+  | 'myGraveyard'
+  | 'oppGraveyard'
+  | 'myExile'
+  | 'oppExile'
+  | 'myLibrary'
+  | 'oppLibrary'
+  | 'gamelog'
+  | 'revealTracker';
+
+export interface WindowZoneRule {
+  persistPosition: boolean;
+  persistSize: boolean;
+  persistState: boolean;
+}
+
+export interface WindowPersistenceConfig {
+  enabled: boolean;
+  autoSwitchScope: WindowAutoSwitchScope;
+  activeProfileId: string;
+  zones: Record<WindowZoneId, WindowZoneRule>;
+}
 
 export interface UpkeepColors {
   bfSelfMyTurn: string;
@@ -56,6 +80,7 @@ export interface UpkeepConfig {
   battlefieldStyle: BattlefieldStyle;
   battlefieldTexture: boolean;
   colors: UpkeepColors;
+  windowPersistence: WindowPersistenceConfig;
   shortcuts: UpkeepShortcuts;
   selectors: DomSelectorConfig;
 }

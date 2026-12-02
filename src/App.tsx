@@ -2,13 +2,54 @@ import { useEffect, useState } from 'react';
 import { ConfigView } from './components/ConfigView';
 import { EndstepSimulator } from './components/EndstepSimulator';
 import { PackageView } from './components/PackageView';
-import { COLOR_PRESETS, DEFAULT_UPKEEP_CONFIG, sanitizeHex } from './extension/defaults';
+import {
+  COLOR_PRESETS,
+  DEFAULT_UPKEEP_CONFIG,
+  DEFAULT_WINDOW_PERSISTENCE,
+  sanitizeHex,
+} from './extension/defaults';
 import { downloadExtensionPackage } from './extension/packager';
-import type { ColorblindMode, UpkeepColors, UpkeepConfig } from './extension/types';
+import type {
+  ColorblindMode,
+  UpkeepColors,
+  UpkeepConfig,
+  WindowPersistenceConfig,
+  WindowZoneId,
+} from './extension/types';
 
 type ActiveTab = 'simulator' | 'config' | 'package';
 
 const LOCAL_STORAGE_KEY = 'upkeep_studio_config_v2';
+
+function mergeWindowPersistence(raw: unknown): WindowPersistenceConfig {
+  const wp = raw && typeof raw === 'object' ? (raw as Partial<WindowPersistenceConfig>) : {};
+  const zones = structuredClone(DEFAULT_WINDOW_PERSISTENCE.zones);
+  if (wp.zones && typeof wp.zones === 'object') {
+    (Object.keys(zones) as WindowZoneId[]).forEach((z) => {
+      const r = wp.zones?.[z];
+      if (r && typeof r === 'object') {
+        zones[z] = {
+          persistPosition:
+            typeof r.persistPosition === 'boolean' ? r.persistPosition : zones[z].persistPosition,
+          persistSize: typeof r.persistSize === 'boolean' ? r.persistSize : zones[z].persistSize,
+          persistState: typeof r.persistState === 'boolean' ? r.persistState : zones[z].persistState,
+        };
+      }
+    });
+  }
+  return {
+    enabled: wp.enabled !== false,
+    autoSwitchScope:
+      wp.autoSwitchScope === 'format' || wp.autoSwitchScope === 'deck'
+        ? wp.autoSwitchScope
+        : 'manual',
+    activeProfileId:
+      typeof wp.activeProfileId === 'string' && wp.activeProfileId.trim()
+        ? wp.activeProfileId.trim()
+        : 'default',
+    zones,
+  };
+}
 
 function loadInitialConfig(): UpkeepConfig {
   try {
@@ -33,6 +74,7 @@ function loadInitialConfig(): UpkeepConfig {
       battlefieldStyle: parsed.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: parsed.battlefieldTexture !== false,
       colors: mergedColors,
+      windowPersistence: mergeWindowPersistence(parsed.windowPersistence),
       shortcuts: { ...DEFAULT_UPKEEP_CONFIG.shortcuts, ...(parsed.shortcuts || {}) },
       selectors: { ...DEFAULT_UPKEEP_CONFIG.selectors, ...(parsed.selectors || {}) },
     };

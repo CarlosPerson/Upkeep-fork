@@ -5,10 +5,21 @@ import {
   COLOR_PRESETS,
   COLORBLIND_OPTIONS,
   DEFAULT_UPKEEP_CONFIG,
+  DEFAULT_WINDOW_PERSISTENCE,
   SELECTOR_LABELS,
+  WINDOW_ZONE_ROWS,
   sanitizeHex,
 } from '../extension/defaults';
-import type { BattlefieldStyle, ColorblindMode, DomSelectorConfig, UpkeepColors, UpkeepConfig } from '../extension/types';
+import type {
+  BattlefieldStyle,
+  ColorblindMode,
+  DomSelectorConfig,
+  UpkeepColors,
+  UpkeepConfig,
+  WindowAutoSwitchScope,
+  WindowZoneId,
+  WindowZoneRule,
+} from '../extension/types';
 
 interface ConfigViewProps {
   config: UpkeepConfig;
@@ -99,6 +110,40 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
         [key]: value,
       },
     });
+  }
+
+  function updateWindowPersistence(patch: Partial<UpkeepConfig['windowPersistence']>) {
+    onChange({
+      ...config,
+      windowPersistence: {
+        ...config.windowPersistence,
+        ...patch,
+      },
+    });
+  }
+
+  function updateWindowZoneRule(zoneId: WindowZoneId, field: keyof WindowZoneRule, value: boolean) {
+    onChange({
+      ...config,
+      windowPersistence: {
+        ...config.windowPersistence,
+        zones: {
+          ...config.windowPersistence.zones,
+          [zoneId]: {
+            ...config.windowPersistence.zones[zoneId],
+            [field]: value,
+          },
+        },
+      },
+    });
+  }
+
+  function resetWindowPersistence() {
+    onChange({
+      ...config,
+      windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
+    });
+    flashNotice('Règles de persistance des fenêtres réinitialisées.');
   }
 
   function handleReset() {
@@ -239,6 +284,30 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
                     />
                   </label>
                 ))}
+                <label className="flex items-center justify-between gap-3 cursor-pointer text-[#E4E8F0]">
+                  <span>Persist pop-out window layouts</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.windowPersistence.enabled)}
+                    onChange={(e) => updateWindowPersistence({ enabled: e.target.checked })}
+                    className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
+                  />
+                </label>
+                <label
+                  className={`flex items-center justify-between gap-2 text-[11.5px] text-[#E4E8F0] ${
+                    config.windowPersistence.enabled ? '' : 'opacity-45'
+                  }`}
+                >
+                  <span>Layout profile</span>
+                  <select
+                    disabled={!config.windowPersistence.enabled}
+                    value={config.windowPersistence.activeProfileId}
+                    onChange={(e) => updateWindowPersistence({ activeProfileId: e.target.value })}
+                    className="w-[172px] px-2 py-1 rounded-none bg-[#141A26] border border-[rgba(244,246,250,0.16)] text-[11px] font-semibold text-[#F4F6FA] focus:outline-none focus:border-[#C9A45C]"
+                  >
+                    <option value="default">Default Layout</option>
+                  </select>
+                </label>
 
                 <div className="pt-2 border-t border-[rgba(242,238,230,0.08)] text-[10px] font-bold tracking-wider uppercase text-[#8490A3]">
                   Readability
@@ -347,7 +416,7 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
                   <span className="text-[#C9A45C] font-bold">L</span> Logs
                 </div>
                 <div className="w-full py-1.5 text-center rounded-none border border-[#C9A45C]/45 bg-[#C9A45C]/12 text-[#E6C67E] text-[10.5px] font-bold uppercase tracking-[0.05em]">
-                  Colors &amp; DOM Settings
+                  Windows, Colors &amp; DOM Settings
                 </div>
                 <a
                   href="https://www.paypal.com/donate/?hosted_button_id=KG4BYMHFBMWCN"
@@ -403,8 +472,145 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Theme Colors & Colorblind Mode + Endstep DOM Selector Editor */}
+        {/* RIGHT COLUMN: Persistent Pop-out Windows + Theme Colors & Colorblind Mode + Endstep DOM Selector Editor */}
         <div className="lg:col-span-7 space-y-6">
+          {/* Persistent Pop-out Windows & Layout Profiles */}
+          <div className="rounded-none border border-[rgba(242,238,230,0.12)] bg-[#151922] p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[rgba(242,238,230,0.08)]">
+              <div>
+                <h2 className="font-display text-base font-semibold text-[#F2EEE6]">
+                  Persistance des fenêtres pop-out &amp; Profils
+                </h2>
+                <p className="mt-1 text-xs text-[#9CA3B2] leading-relaxed">
+                  Mémorise la position, la taille et l’état (détaché / ancré) de chaque fenêtre
+                  Endstep d’une partie à l’autre, avec profils par format ou par deck dans
+                  l’extension.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={resetWindowPersistence}
+                className="px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.06em] rounded-none bg-[#0E1116] hover:bg-[#1B2230] text-[#BCC5D4] hover:text-[#F2EEE6] border border-[rgba(242,238,230,0.16)] hover:border-[#C9A45C] transition-colors cursor-pointer"
+              >
+                Reset règles
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-none bg-[#0E1116] border border-[rgba(242,238,230,0.1)]">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F2EEE6]">
+                  Changement automatique de profil
+                </div>
+                <div className="text-[11px] text-[#8F9BB0]">
+                  Manuel (profil global) ou bascule automatique selon le format ou le deck détecté.
+                </div>
+              </div>
+              <div
+                className="inline-grid grid-cols-3 gap-1.5 shrink-0"
+                role="radiogroup"
+                aria-label="Changement automatique de profil"
+              >
+                {(
+                  [
+                    ['manual', 'Manual'],
+                    ['format', 'Auto: Format'],
+                    ['deck', 'Auto: Deck'],
+                  ] as [WindowAutoSwitchScope, string][]
+                ).map(([scopeId, label]) => {
+                  const active = config.windowPersistence.autoSwitchScope === scopeId;
+                  return (
+                    <button
+                      key={scopeId}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => updateWindowPersistence({ autoSwitchScope: scopeId })}
+                      className={`px-2.5 py-1.5 rounded-none border text-[11px] font-bold tracking-[0.03em] transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#C9A45C]/15 border-[#C9A45C] text-[#F2D58B]'
+                          : 'bg-[#141A26] border-[rgba(242,238,230,0.14)] text-[#BCC5D4] hover:border-[#C9A45C]/50 hover:text-[#F2EEE6]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-[rgba(242,238,230,0.1)] bg-[#0E1116]">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#141A26] border-b border-[rgba(242,238,230,0.12)] text-[10px] font-bold uppercase tracking-[0.08em] text-[#C9A45C]">
+                    <th className="text-left px-3 py-2">Zone / Fenêtre</th>
+                    <th className="text-center px-2 py-2 w-20">Position</th>
+                    <th className="text-center px-2 py-2 w-20">Taille</th>
+                    <th className="text-center px-2 py-2 w-20">État</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {WINDOW_ZONE_ROWS.map((row) => {
+                    const rule = config.windowPersistence.zones[row.id];
+                    const disabled = !config.windowPersistence.enabled;
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`border-b border-[rgba(242,238,230,0.06)] last:border-b-0 ${
+                          disabled ? 'opacity-45' : ''
+                        }`}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="font-semibold text-[#F2EEE6]">{row.label}</div>
+                          <div className="text-[10.5px] text-[#7E889C]">{row.hint}</div>
+                        </td>
+                        <td className="text-center px-2 py-2">
+                          <input
+                            type="checkbox"
+                            disabled={disabled}
+                            checked={rule.persistPosition}
+                            onChange={(e) =>
+                              updateWindowZoneRule(row.id, 'persistPosition', e.target.checked)
+                            }
+                            aria-label={`${row.label} persistPosition`}
+                            className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
+                          />
+                        </td>
+                        <td className="text-center px-2 py-2">
+                          <input
+                            type="checkbox"
+                            disabled={disabled}
+                            checked={rule.persistSize}
+                            onChange={(e) =>
+                              updateWindowZoneRule(row.id, 'persistSize', e.target.checked)
+                            }
+                            aria-label={`${row.label} persistSize`}
+                            className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
+                          />
+                        </td>
+                        <td className="text-center px-2 py-2">
+                          {row.hasState ? (
+                            <input
+                              type="checkbox"
+                              disabled={disabled}
+                              checked={rule.persistState}
+                              onChange={(e) =>
+                                updateWindowZoneRule(row.id, 'persistState', e.target.checked)
+                              }
+                              aria-label={`${row.label} persistState`}
+                              className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
+                            />
+                          ) : (
+                            <span className="text-[#5B6578]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* Theme Colors & Colorblind Presets */}
           <div className="rounded-none border border-[rgba(242,238,230,0.12)] bg-[#151922] p-6 space-y-5">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-[rgba(242,238,230,0.08)]">

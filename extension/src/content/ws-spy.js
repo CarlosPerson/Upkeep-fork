@@ -6,6 +6,229 @@
   const PUBLIC_ZONES = ['battlefield', 'graveyard', 'exile', 'commandZone'];
   const PRIVATE_ZONES = new Set(['hand', 'libraryTop', 'exilePeek', 'battlefieldPeek']);
 
+  // ==========================================================================
+  // WINDOW LAYOUT PERSISTENCE: document_start sessionStorage pre-hydration & spy
+  // ==========================================================================
+  const LAYOUTS_LS_KEY = 'upkeep_window_layouts_v1';
+  const WP_RULES_LS_KEY = 'upkeep_wp_rules_v1';
+
+  const ZONE_TO_SESSION_KEY = {
+    stack: 'wr-stack-geometry',
+    myGraveyard: 'wr-zone-popout-me:graveyard',
+    oppGraveyard: 'wr-zone-popout-opp:graveyard',
+    myExile: 'wr-zone-popout-me:exile',
+    oppExile: 'wr-zone-popout-opp:exile',
+    myLibrary: 'wr-zone-popout-me:library',
+    oppLibrary: 'wr-zone-popout-opp:library',
+    gamelog: 'wr-gamelog-geometry',
+    revealTracker: 'wr-reveal-tracker-geometry',
+  };
+
+  const SESSION_KEY_TO_ZONE = Object.fromEntries(
+    Object.entries(ZONE_TO_SESSION_KEY).map(([zoneId, key]) => [key, zoneId])
+  );
+
+  let isHydratingSessionStorage = false;
+  let viewerSeat = null;
+
+  function isTrackedSessionKey(key) {
+    return (
+      typeof key === 'string' &&
+      (key === 'wr-stack-geometry' ||
+        key === 'wr-gamelog-geometry' ||
+        key === 'wr-reveal-tracker-geometry' ||
+        key.startsWith('wr-zone-popout-'))
+    );
+  }
+
+  function mapSessionKeyToZoneId(key) {
+    if (SESSION_KEY_TO_ZONE[key]) return SESSION_KEY_TO_ZONE[key];
+    const m = /^wr-zone-popout-(\d+):(graveyard|exile|library)$/.exec(key);
+    if (m) {
+      const seat = parseInt(m[1], 10);
+      const zone = m[2];
+      const prefix = viewerSeat !== null && seat === viewerSeat ? 'my' : 'opp';
+      return `${prefix}${zone.charAt(0).toUpperCase()}${zone.slice(1)}`;
+    }
+    return null;
+  }
+
+  function clampGeometryToViewport(geom) {
+    if (!geom || typeof geom !== 'object') return null;
+    const vw = Math.max(640, window.innerWidth || 1280);
+    const vh = Math.max(480, window.innerHeight || 720);
+    const rawW = Number(geom.size?.width);
+    const rawH = Number(geom.size?.height);
+    const width = Number.isFinite(rawW) && rawW > 0 ? Math.round(Math.min(Math.max(200, rawW), vw - 24)) : 320;
+    const height = Number.isFinite(rawH) && rawH > 0 ? Math.round(Math.min(Math.max(140, rawH), vh - 24)) : 280;
+    const rawX = Number(geom.position?.x);
+    const rawY = Number(geom.position?.y);
+    const maxX = Math.max(8, vw - Math.min(width, vw - 16) - 8);
+    const maxY = Math.max(8, vh - 48);
+    const x = Number.isFinite(rawX) ? Math.round(Math.min(Math.max(8, rawX), maxX)) : 16;
+    const y = Number.isFinite(rawY) ? Math.round(Math.min(Math.max(8, rawY), maxY)) : 64;
+    return {
+      position: { x, y },
+      size: { width, height },
+      userPlaced: Boolean(geom.userPlaced),
+      userSized: Boolean(geom.userSized),
+    };
+  }
+
+  function buildHydratedEntry(existingRaw, savedGeom, zoneRule) {
+    if (!savedGeom || !zoneRule) return null;
+    const wantPos = Boolean(zoneRule.persistPosition && savedGeom.position);
+    const wantSize = Boolean(zoneRule.persistSize && savedGeom.size);
+    if (!wantPos && !wantSize) return null;
+
+    let existing = null;
+    if (typeof existingRaw === 'string') {
+      try {
+        existing = JSON.parse(existingRaw);
+      } catch (_) {}
+    }
+
+    const basePos =
+      wantPos
+        ? savedGeom.position
+        : existing?.position || savedGeom.position || { x: 16, y: 64 };
+    const baseSize =
+      wantSize
+        ? savedGeom.size
+        : existing?.size || savedGeom.size || { width: 320, height: 280 };
+
+    return clampGeometryToViewport({
+      position: basePos,
+      size: baseSize,
+      userPlaced: wantPos ? true : Boolean(existing?.userPlaced),
+      userSized: wantSize ? (savedGeom.userSized !== false) : Boolean(existing?.userSized),
+    });
+  }
+
+  function hydrateSessionStorageFromSnapshot() {
+    try {
+      const rulesRaw = window.localStorage.getItem(WP_RULES_LS_KEY);
+      const layoutsRaw = window.localStorage.getItem(LAYOUTS_LS_KEY);
+      if (!rulesRaw || !layoutsRaw) return;
+      const rules = JSON.parse(rulesRaw);
+      const layouts = JSON.parse(layoutsRaw);
+      if (!rules || !rules.enabled || !layouts || !layouts.profiles) return;
+
+      const profile =
+        layouts.profiles[rules.resolvedProfileId] ||
+        layouts.profiles[rules.activeProfileId] ||
+        layouts.profiles.default;
+      if (!profile || typeof profile !== 'object') return;
+
+      isHydratingSessionStorage = true;
+      try {
+        const windowsMap = profile.windows || {};
+        for (const [zoneId, sessionKey] of Object.entries(ZONE_TO_SESSION_KEY)) {
+          const savedGeom = windowsMap[zoneId];
+          const zoneRule = rules.zones?.[zoneId];
+          if (!savedGeom || !zoneRule) continue;
+          const hydrated = buildHydratedEntry(
+            window.sessionStorage.getItem(sessionKey),
+            savedGeom,
+            zoneRule
+          );
+          if (hydrated) {
+            window.sessionStorage.setItem(sessionKey, JSON.stringify(hydrated));
+          }
+        }
+
+        const rawKeys = profile.rawKeys || {};
+        for (const [sessionKey, savedGeom] of Object.entries(rawKeys)) {
+          if (!isTrackedSessionKey(sessionKey)) continue;
+          const mappedZone = mapSessionKeyToZoneId(sessionKey) || 'oppGraveyard';
+          const zoneRule = rules.zones?.[mappedZone];
+          if (!zoneRule) continue;
+          const hydrated = buildHydratedEntry(
+            window.sessionStorage.getItem(sessionKey),
+            savedGeom,
+            zoneRule
+          );
+          if (hydrated) {
+            window.sessionStorage.setItem(sessionKey, JSON.stringify(hydrated));
+          }
+        }
+      } finally {
+        isHydratingSessionStorage = false;
+      }
+    } catch (_) {
+      isHydratingSessionStorage = false;
+    }
+  }
+
+  // Synchronously pre-hydrate sessionStorage BEFORE Endstep's React bundle mounts!
+  hydrateSessionStorageFromSnapshot();
+
+  // Observe Endstep writing floating panel geometry into sessionStorage
+  try {
+    const origSetItem = Storage.prototype.setItem;
+    if (typeof origSetItem === 'function') {
+      Storage.prototype.setItem = function (key, value) {
+        const result = origSetItem.call(this, key, value);
+        if (!isHydratingSessionStorage && this === window.sessionStorage && isTrackedSessionKey(key)) {
+          try {
+            const parsed = typeof value === 'string' ? JSON.parse(value) : null;
+            if (parsed && typeof parsed === 'object' && parsed.position && parsed.size) {
+              window.postMessage(
+                {
+                  source: 'upkeep-state',
+                  kind: 'panel-geometry',
+                  key,
+                  zoneId: mapSessionKeyToZoneId(key),
+                  geometry: {
+                    position: {
+                      x: Math.round(Number(parsed.position.x) || 0),
+                      y: Math.round(Number(parsed.position.y) || 0),
+                    },
+                    size: {
+                      width: Math.round(Number(parsed.size.width) || 0),
+                      height: Math.round(Number(parsed.size.height) || 0),
+                    },
+                    userPlaced: Boolean(parsed.userPlaced),
+                    userSized: Boolean(parsed.userSized),
+                  },
+                  ts: Date.now(),
+                },
+                ORIGIN
+              );
+            }
+          } catch (_) {}
+        }
+        return result;
+      };
+    }
+  } catch (_) {}
+
+  // Allow upkeep.js to push updated sessionStorage geometries (e.g., on profile switch)
+  window.addEventListener('message', (event) => {
+    if (event.origin !== ORIGIN) return;
+    const data = event.data;
+    if (!data || data.source !== 'upkeep-hydrator' || data.kind !== 'apply-session-geometry') return;
+    if (!data.entries || typeof data.entries !== 'object') return;
+
+    isHydratingSessionStorage = true;
+    try {
+      for (const [key, geom] of Object.entries(data.entries)) {
+        if (!isTrackedSessionKey(key)) continue;
+        if (geom === null) {
+          window.sessionStorage.removeItem(key);
+        } else {
+          const clamped = clampGeometryToViewport(geom);
+          if (clamped) {
+            window.sessionStorage.setItem(key, JSON.stringify(clamped));
+          }
+        }
+      }
+    } catch (_) {
+    } finally {
+      isHydratingSessionStorage = false;
+    }
+  });
+
   function isPlainObject(v) {
     return typeof v === 'object' && v !== null && !Array.isArray(v);
   }
@@ -268,8 +491,142 @@
     return Array.from(byKey.values());
   }
 
-  let viewerSeat = null;
   let trackedState = null;
+  let lastMatchContextSig = '';
+  let detectedMatchContext = { format: '', deckKey: '', deckLabel: '' };
+
+  function normalizeFormatName(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    const upper = clean.toUpperCase();
+    const map = {
+      CONSTRUCTED: 'Constructed',
+      COMMANDER: 'Commander',
+      EDH: 'Commander',
+      DUEL_COMMANDER: 'Duel Commander',
+      MODERN: 'Modern',
+      STANDARD: 'Standard',
+      PIONEER: 'Pioneer',
+      LEGACY: 'Legacy',
+      VINTAGE: 'Vintage',
+      PAUPER: 'Pauper',
+      PREMODERN: 'Premodern',
+      LIMITED: 'Limited',
+      DRAFT: 'Draft',
+      SEALED: 'Sealed',
+      CUBE: 'Cube',
+    };
+    if (map[upper]) return map[upper];
+    return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
+  }
+
+  function extractMatchContextFromPayload(root) {
+    if (!root || typeof root !== 'object') return;
+    let nextFormat = detectedMatchContext.format;
+    let nextDeckLabel = detectedMatchContext.deckLabel;
+    let nextDeckKey = detectedMatchContext.deckKey;
+
+    const queue = [root];
+    const seen = new Set();
+    let steps = 0;
+
+    while (queue.length > 0 && steps < 40) {
+      const cur = queue.shift();
+      steps++;
+      if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+      seen.add(cur);
+
+      const fmtRaw = cur.format || cur.matchFormat || cur.rulesFormat || cur.gameType;
+      if (typeof fmtRaw === 'string' && fmtRaw.trim()) {
+        const norm = normalizeFormatName(fmtRaw);
+        // Prefer specific formats (e.g. Modern, Commander, Pauper) over generic Constructed
+        if (!nextFormat || (nextFormat === 'Constructed' && norm !== 'Constructed')) {
+          nextFormat = norm;
+        }
+      }
+
+      const deckNameRaw =
+        cur.myDeckName ||
+        cur.deckName ||
+        cur.selfDeckName ||
+        cur.deck?.name ||
+        cur.myDeck?.name ||
+        '';
+      if (typeof deckNameRaw === 'string' && deckNameRaw.trim()) {
+        nextDeckLabel = deckNameRaw.trim();
+        nextDeckKey = nextDeckLabel.toLowerCase();
+      }
+
+      const commandersRaw = cur.myCommanders || cur.commanders;
+      if (!nextDeckLabel && Array.isArray(commandersRaw) && commandersRaw.length > 0) {
+        const names = commandersRaw
+          .map((c) => (typeof c === 'string' ? c : c?.name || c?.cardName || ''))
+          .map((s) => String(s).trim())
+          .filter(Boolean);
+        if (names.length > 0) {
+          nextDeckLabel = names.join(' / ');
+          nextDeckKey = nextDeckLabel.toLowerCase();
+        }
+      }
+
+      if (Array.isArray(cur.players) && cur.players.length > 0) {
+        const selfP =
+          cur.players.find(
+            (p, idx) =>
+              p &&
+              (p.isSelf ||
+                p.isYou ||
+                p.isMe ||
+                (viewerSeat !== null && (p.seat === viewerSeat || idx === viewerSeat)))
+          ) || null;
+        if (selfP) {
+          const pDeck = selfP.deckName || selfP.deck?.name || '';
+          if (typeof pDeck === 'string' && pDeck.trim()) {
+            nextDeckLabel = pDeck.trim();
+            nextDeckKey = nextDeckLabel.toLowerCase();
+          } else if (!nextDeckLabel && Array.isArray(selfP.commandZone) && selfP.commandZone.length > 0) {
+            const cmdNames = selfP.commandZone
+              .map((c) => (typeof c === 'string' ? c : c?.name || c?.cardName || ''))
+              .map((s) => String(s).trim())
+              .filter((s) => s && s !== 'Hidden card');
+            if (cmdNames.length > 0) {
+              nextDeckLabel = cmdNames.join(' / ');
+              nextDeckKey = nextDeckLabel.toLowerCase();
+            }
+          }
+        }
+      }
+
+      for (const k of ['state', 'game', 'gameState', 'data', 'payload', 'match', 'room', 'metadata']) {
+        if (cur[k] && typeof cur[k] === 'object' && !seen.has(cur[k])) {
+          queue.push(cur[k]);
+        }
+      }
+    }
+
+    if (nextFormat || nextDeckKey) {
+      detectedMatchContext = {
+        format: nextFormat,
+        deckKey: nextDeckKey,
+        deckLabel: nextDeckLabel,
+      };
+      const sig = `${nextFormat}|${nextDeckKey}|${nextDeckLabel}`;
+      if (sig !== lastMatchContextSig) {
+        lastMatchContextSig = sig;
+        window.postMessage(
+          {
+            source: 'upkeep-state',
+            kind: 'match-context',
+            format: nextFormat,
+            deckKey: nextDeckKey,
+            deckLabel: nextDeckLabel,
+            ts: Date.now(),
+          },
+          ORIGIN
+        );
+      }
+    }
+  }
 
   function parseViewerSeat(audience) {
     if (typeof audience !== 'string') return null;
@@ -437,7 +794,10 @@
       !text.includes('GAME_DELTA') &&
       !text.includes('ATTACHED') &&
       !text.includes('graveyard') &&
-      !text.includes('Graveyard')
+      !text.includes('Graveyard') &&
+      !text.includes('gameType') &&
+      !text.includes('myCommanders') &&
+      !text.includes('deckName')
     ) {
       return;
     }
@@ -453,6 +813,7 @@
 
       if (parsed.type === 'GAME_STATE' && isPlainObject(parsed.payload)) {
         trackedState = parsed.payload;
+        extractMatchContextFromPayload(trackedState);
         emitExtracted(extractGraveyardsFromPayload(trackedState));
         return;
       }
@@ -466,6 +827,7 @@
         return;
       }
 
+      extractMatchContextFromPayload(parsed);
       const extracted = extractGraveyardsFromPayload(parsed);
       if (extracted) {
         emitExtracted(extracted);
