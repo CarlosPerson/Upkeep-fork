@@ -14,6 +14,21 @@ const extRoot = fs.existsSync(path.join(rootDir, 'extension', 'manifest.chrome.j
 
 const argTarget = process.argv.find((a) => a.startsWith('--target='));
 const argVersion = process.argv.find((a) => a.startsWith('--version='));
+const argBugRelay = process.argv.find((a) => a.startsWith('--bug-report-url='));
+const bugReportUrl = String(
+  (argBugRelay ? argBugRelay.split('=').slice(1).join('=') : process.env.UPKEEP_BUG_REPORT_URL) || ''
+).trim();
+if (bugReportUrl) {
+  let parsedRelay;
+  try {
+    parsedRelay = new URL(bugReportUrl);
+  } catch {
+    throw new Error(`UPKEEP_BUG_REPORT_URL invalide : "${bugReportUrl}"`);
+  }
+  if (parsedRelay.protocol !== 'https:') {
+    throw new Error('UPKEEP_BUG_REPORT_URL doit utiliser HTTPS');
+  }
+}
 const requested = argTarget ? argTarget.split('=')[1] : 'all';
 const targets = requested === 'all' ? ['chrome', 'firefox'] : [requested];
 
@@ -163,6 +178,18 @@ for (const target of targets) {
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   copyRecursive(path.join(extRoot, 'src'), path.join(outDir, 'src'));
   copyRecursive(path.join(extRoot, 'icons'), path.join(outDir, 'icons'));
+
+  if (bugReportUrl) {
+    const outPopupJs = path.join(outDir, 'src', 'popup', 'popup.js');
+    if (fs.existsSync(outPopupJs)) {
+      const popupSrc = fs.readFileSync(outPopupJs, 'utf8');
+      const patched = popupSrc.replace(
+        /const BUG_REPORT_ENDPOINT = ['"][^'"]*['"];/,
+        `const BUG_REPORT_ENDPOINT = ${JSON.stringify(bugReportUrl)};`
+      );
+      fs.writeFileSync(outPopupJs, patched, 'utf8');
+    }
+  }
 
   const zipName = `upkeep-${target}-v${version}.zip`;
   const zipPath = path.join(artifactsDir, zipName);

@@ -42,8 +42,10 @@ body:
         - Decision Surface / Auto-Pass
         - Player Plates (Life / Deck / Hand / GY / Exile / Targeting)
         - The Stack / Floating Modals / Right-click Menus
+        - Persistent Pop-out Windows / Layout Profiles
         - Toolbar Icon / Settings Popup (ON/OFF)
         - Auto-update / Installation (.xpi / .zip)
+        - Other
     validations:
       required: true
 

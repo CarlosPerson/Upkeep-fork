@@ -40,6 +40,11 @@ const ALL_COLOR_FIELDS = COLOR_GROUPS.flatMap((g) => g.fields);
 
 export function ConfigView({ config, onChange }: ConfigViewProps) {
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [popupTab, setPopupTab] = useState<'settings' | 'bug'>('settings');
+  const [feedbackType, setFeedbackType] = useState<'bug' | 'feature'>('bug');
+  const [bugTitle, setBugTitle] = useState('');
+  const [bugArea, setBugArea] = useState('Horizontal Phase Timeline (midline)');
+  const [bugDescription, setBugDescription] = useState('');
   const [hexDrafts, setHexDrafts] = useState<Record<keyof UpkeepColors, string>>(() => ({
     ...config.colors,
   }));
@@ -252,12 +257,152 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
                 </button>
               </div>
 
-              {!config.enabled && (
+              {/* Popup Tabs */}
+              <div className="grid grid-cols-2 bg-[#101520] border-b border-[rgba(242,238,230,0.1)]">
+                <button
+                  type="button"
+                  onClick={() => setPopupTab('settings')}
+                  className={`py-2 text-[10.5px] font-bold uppercase tracking-[0.06em] border-b-2 transition-colors cursor-pointer ${
+                    popupTab === 'settings'
+                      ? 'bg-[#0B0E14] text-[#E6C67E] border-[#C9A45C]'
+                      : 'text-[#8490A3] border-transparent hover:text-[#E4E8F0]'
+                  }`}
+                >
+                  Settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPopupTab('bug')}
+                  className={`py-2 text-[10.5px] font-bold uppercase tracking-[0.06em] border-l border-[rgba(242,238,230,0.08)] border-b-2 transition-colors cursor-pointer ${
+                    popupTab === 'bug'
+                      ? 'bg-[#0B0E14] text-[#E6C67E] border-b-[#C9A45C]'
+                      : 'text-[#8490A3] border-b-transparent hover:text-[#E4E8F0]'
+                  }`}
+                >
+                  Feedback
+                </button>
+              </div>
+
+              {popupTab === 'settings' && !config.enabled && (
                 <div className="px-3.5 py-2 bg-[#E06C75]/12 border-b border-[#E06C75]/25 text-[11px] text-[#F0A4AA]">
                   Upkeep is disabled — original Endstep UI is active.
                 </div>
               )}
 
+              {popupTab === 'bug' ? (
+                <div className="p-3.5 space-y-2.5 text-xs">
+                  <div className="grid grid-cols-2 border border-[rgba(244,246,250,0.14)] bg-[#141A26]">
+                    <button
+                      type="button"
+                      onClick={() => setFeedbackType('bug')}
+                      className={`py-1.5 text-[10px] font-bold uppercase tracking-[0.05em] transition-colors cursor-pointer ${
+                        feedbackType === 'bug'
+                          ? 'bg-[#C9A45C]/20 text-[#E6C67E]'
+                          : 'text-[#8490A3] hover:text-[#E4E8F0]'
+                      }`}
+                    >
+                      Report Bug
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFeedbackType('feature')}
+                      className={`py-1.5 text-[10px] font-bold uppercase tracking-[0.05em] border-l border-[rgba(244,246,250,0.12)] transition-colors cursor-pointer ${
+                        feedbackType === 'feature'
+                          ? 'bg-[#C9A45C]/20 text-[#E6C67E]'
+                          : 'text-[#8490A3] hover:text-[#E4E8F0]'
+                      }`}
+                    >
+                      Ask Feature
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#9CA3B2]">
+                      Title *
+                    </label>
+                    <input
+                      type="text"
+                      value={bugTitle}
+                      onChange={(e) => setBugTitle(e.target.value)}
+                      placeholder={
+                        feedbackType === 'feature'
+                          ? 'e.g. Custom hotkey to toggle Exile pop-out'
+                          : 'e.g. Graveyard window resets on new match'
+                      }
+                      className="w-full px-2 py-1.5 rounded-none bg-[#141A26] border border-[rgba(244,246,250,0.16)] text-[11px] text-[#F4F6FA] placeholder:text-[#646F82] focus:outline-none focus:border-[#C9A45C]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#9CA3B2]">
+                      Affected Area
+                    </label>
+                    <select
+                      value={bugArea}
+                      onChange={(e) => setBugArea(e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-none bg-[#141A26] border border-[rgba(244,246,250,0.16)] text-[11px] text-[#F4F6FA] focus:outline-none focus:border-[#C9A45C]"
+                    >
+                      <option value="Horizontal Phase Timeline (midline)">Horizontal Phase Timeline (midline)</option>
+                      <option value="Opponent Graveyard / Your Graveyard (right rail)">Opponent / Your Graveyard (right rail)</option>
+                      <option value="Game Log (left rail)">Game Log (left rail)</option>
+                      <option value="Persistent Pop-out Windows / Layout Profiles">Persistent Pop-out Windows / Layout Profiles</option>
+                      <option value="The Stack / Floating Modals / Right-click Menus">The Stack / Floating Modals / Menus</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#9CA3B2]">
+                      {feedbackType === 'feature' ? 'Proposed feature *' : 'What happened? *'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={bugDescription}
+                      onChange={(e) => setBugDescription(e.target.value)}
+                      placeholder={
+                        feedbackType === 'feature'
+                          ? 'Describe the feature or UI improvement you would like...'
+                          : 'Describe what went wrong and what you expected...'
+                      }
+                      className="w-full px-2 py-1.5 rounded-none bg-[#141A26] border border-[rgba(244,246,250,0.16)] text-[11px] text-[#F4F6FA] placeholder:text-[#646F82] focus:outline-none focus:border-[#C9A45C]"
+                    />
+                  </div>
+                  <div className="px-2 py-1 border border-[rgba(244,246,250,0.09)] bg-[#111621] font-mono text-[9.5px] text-[#8490A3]">
+                    Upkeep v{config.version} ·{' '}
+                    {typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent)
+                      ? 'Firefox (Desktop)'
+                      : typeof navigator !== 'undefined' &&
+                          (/edg\/|opr\/|opera|vivaldi|brave/i.test(navigator.userAgent) ||
+                            Boolean((navigator as Navigator & { brave?: unknown }).brave))
+                        ? 'Brave / Edge / Other Chromium'
+                        : 'Chrome'}
+                  </div>
+                  <a
+                    href={
+                      feedbackType === 'feature'
+                        ? `https://github.com/LPauzies/Upkeep/issues/new?template=feature_request.yml&labels=enhancement&title=${encodeURIComponent(
+                            `[Feature]: ${bugTitle || 'Feature request'}`
+                          )}&proposal=${encodeURIComponent(bugDescription)}`
+                        : `https://github.com/LPauzies/Upkeep/issues/new?template=bug_report.yml&labels=bug&title=${encodeURIComponent(
+                            `[Bug]: ${bugTitle || 'Issue report'}`
+                          )}&browser=${encodeURIComponent(
+                            typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent)
+                              ? 'Firefox (Desktop)'
+                              : typeof navigator !== 'undefined' &&
+                                  (/edg\/|opr\/|opera|vivaldi|brave/i.test(navigator.userAgent) ||
+                                    Boolean((navigator as Navigator & { brave?: unknown }).brave))
+                                ? 'Brave / Edge / Other Chromium'
+                                : 'Chrome'
+                          )}&version=${encodeURIComponent(`v${config.version}`)}&area=${encodeURIComponent(
+                            bugArea
+                          )}&description=${encodeURIComponent(bugDescription)}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block w-full py-2 text-center rounded-none border border-[#C9A45C] bg-[#C9A45C] hover:bg-[#DBB76E] text-[#0B0E14] text-[10.5px] font-bold uppercase tracking-[0.05em] transition-colors"
+                  >
+                    {feedbackType === 'feature' ? 'Send Feature Request' : 'Send Bug Report'}
+                  </a>
+                </div>
+              ) : (
+                <>
               {/* Popup Feature Switches + Quick Colors */}
               <div
                 className={`p-3.5 space-y-2 text-xs transition-opacity ${
@@ -435,6 +580,8 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
                   <span>Donate via PayPal</span>
                 </a>
               </div>
+                </>
+              )}
             </div>
           </div>
 

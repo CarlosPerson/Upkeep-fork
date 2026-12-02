@@ -26,11 +26,37 @@
       </label>
     </header>
 
+    <nav class="popup-tabs" role="tablist" aria-label="Upkeep popup sections">
+      <button
+        type="button"
+        id="tab-settings"
+        class="popup-tab is-active"
+        role="tab"
+        aria-selected="true"
+        aria-controls="settings-content"
+      >
+        Settings
+      </button>
+      <button
+        type="button"
+        id="tab-bug"
+        class="popup-tab"
+        role="tab"
+        aria-selected="false"
+        aria-controls="bug-panel"
+      >
+        <svg class="popup-tab-icon" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span>Feedback</span>
+      </button>
+    </nav>
+
     <div class="disabled-banner" id="disabled-banner" hidden>
       Upkeep is disabled — original Endstep UI is active.
     </div>
 
-    <main class="content" id="settings-content">
+    <main class="content" id="settings-content" role="tabpanel" aria-labelledby="tab-settings">
       <div class="section-label">Layout &amp; Panels</div>
       <label class="row">
         <span>Horizontal Phase Timeline (midline)</span>
@@ -132,7 +158,125 @@
       </div>
     </main>
 
-    <footer class="footer">
+    <section class="bug-panel" id="bug-panel" role="tabpanel" aria-labelledby="tab-bug" hidden>
+      <div class="bug-type-toggle" role="radiogroup" aria-label="Feedback type">
+        <button
+          type="button"
+          id="bug-type-bug"
+          class="bug-type-btn is-active"
+          role="radio"
+          aria-checked="true"
+        >
+          Report Bug
+        </button>
+        <button
+          type="button"
+          id="bug-type-feature"
+          class="bug-type-btn"
+          role="radio"
+          aria-checked="false"
+        >
+          Ask Feature
+        </button>
+      </div>
+
+      <form id="bug-report-form" class="bug-form" novalidate>
+        <div class="bug-field">
+          <label for="bug-title" class="bug-label">Title <span class="bug-req">*</span></label>
+          <input
+            type="text"
+            id="bug-title"
+            class="bug-input"
+            maxlength="120"
+            placeholder="e.g. Graveyard window resets on new match"
+            autocomplete="off"
+            required
+          />
+        </div>
+
+        <div class="bug-field">
+          <label for="bug-area" class="bug-label">Affected Area</label>
+          <select id="bug-area" class="bug-select">
+            <option value="Horizontal Phase Timeline (midline)">Horizontal Phase Timeline (midline)</option>
+            <option value="Turn / Priority header (top-right)">Turn / Priority header (top-right)</option>
+            <option value="Opponent Graveyard / Your Graveyard (right rail)">Opponent / Your Graveyard (right rail)</option>
+            <option value="Game Log (left rail)">Game Log (left rail)</option>
+            <option value="Decision Surface / Auto-Pass">Decision Surface / Auto-Pass</option>
+            <option value="Player Plates (Life / Deck / Hand / GY / Exile / Targeting)">Player Plates (Life / Deck / Hand / GY / Exile)</option>
+            <option value="The Stack / Floating Modals / Right-click Menus">The Stack / Floating Modals / Right-click Menus</option>
+            <option value="Persistent Pop-out Windows / Layout Profiles">Persistent Pop-out Windows / Layout Profiles</option>
+            <option value="Toolbar Icon / Settings Popup (ON/OFF)">Toolbar Icon / Settings Popup (ON/OFF)</option>
+            <option value="Auto-update / Installation (.xpi / .zip)">Auto-update / Installation (.xpi / .zip)</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+
+        <div class="bug-field">
+          <label for="bug-description" class="bug-label" id="bug-description-label">What happened? <span class="bug-req">*</span></label>
+          <textarea
+            id="bug-description"
+            class="bug-textarea"
+            rows="3"
+            maxlength="1400"
+            placeholder="Describe what went wrong and what you expected..."
+            required
+          ></textarea>
+        </div>
+
+        <div class="bug-field">
+          <label for="bug-steps" class="bug-label" id="bug-steps-label">Steps to reproduce <span class="bug-opt">(optional)</span></label>
+          <textarea
+            id="bug-steps"
+            class="bug-textarea"
+            rows="2"
+            maxlength="900"
+            placeholder="1. Start a match on endstep.cc&#10;2. ..."
+          ></textarea>
+        </div>
+
+        <div class="bug-field">
+          <label for="bug-contact" class="bug-label">Discord / GitHub handle <span class="bug-opt">(optional)</span></label>
+          <input
+            type="text"
+            id="bug-contact"
+            class="bug-input"
+            maxlength="64"
+            placeholder="e.g. @username (if we need more info)"
+            autocomplete="off"
+          />
+        </div>
+
+        <label class="bug-diag-check">
+          <input type="checkbox" id="bug-include-diag" checked />
+          <span>Attach Upkeep version, browser &amp; active toggles</span>
+        </label>
+        <div class="bug-diag-preview" id="bug-diag-preview"></div>
+
+        <div class="bug-feedback" id="bug-feedback" role="status" aria-live="polite" hidden></div>
+
+        <div class="bug-actions">
+          <button type="submit" id="btn-bug-submit" class="btn-bug-primary">
+            Send Bug Report
+          </button>
+          <button type="button" id="btn-bug-copy" class="btn-bug-secondary" title="Copy formatted Markdown report">
+            Copy Report
+          </button>
+        </div>
+
+        <div class="bug-footer-links">
+          <a
+            href="https://github.com/LPauzies/Upkeep/issues"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="bug-link"
+          >
+            View existing issues on GitHub ↗
+          </a>
+        </div>
+      </form>
+    </section>
+
+    <footer class="footer" id="popup-footer">
       <div class="shortcuts-hint">
         Shortcuts: <kbd>U</kbd> On/Off · <kbd>G</kbd> Graveyards · <kbd>L</kbd> Logs
       </div>

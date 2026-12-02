@@ -139,6 +139,10 @@
   const swatchRefs = new Map();
   let activeColorKey = null;
   let editorHsv = { h: 0, s: 0.5, v: 0.5 };
+  let activeTab = 'settings';
+  const GITHUB_ISSUES_NEW_URL = 'https://github.com/LPauzies/Upkeep/issues/new';
+  // Public HTTPS URL of the Cloudflare Worker GitHub Issues + Discord relay (can be overridden via UPKEEP_BUG_REPORT_URL).
+  const BUG_REPORT_ENDPOINT = 'https://upkeep-github-issues.lucas-pauzies.workers.dev';
 
   function sanitizeHex(val, fallback) {
     if (typeof val !== 'string') return fallback;
@@ -261,7 +265,7 @@
       statusText.textContent = isEnabled ? 'Active on endstep.cc' : 'Disabled';
     }
     if (banner) {
-      banner.hidden = isEnabled;
+      banner.hidden = isEnabled || activeTab !== 'settings';
     }
   }
 
@@ -518,19 +522,404 @@
     });
   }
 
-  function renderVersionBadge() {
-    const versionEl = document.getElementById('app-version');
-    if (!versionEl) return;
+  function getExtensionVersion() {
     try {
       const manifest = extApi?.runtime?.getManifest?.();
       const rawVersion = manifest?.version_name || manifest?.version;
       if (rawVersion) {
         const clean = String(rawVersion).trim();
-        versionEl.textContent = clean.startsWith('v') ? clean : `v${clean}`;
-        versionEl.title = `Upkeep ${versionEl.textContent}`;
-        versionEl.hidden = false;
+        return clean.startsWith('v') ? clean : `v${clean}`;
       }
     } catch (_) {}
+    return '';
+  }
+
+  function renderVersionBadge() {
+    const versionEl = document.getElementById('app-version');
+    if (!versionEl) return;
+    const version = getExtensionVersion();
+    if (version) {
+      versionEl.textContent = version;
+      versionEl.title = `Upkeep ${version}`;
+      versionEl.hidden = false;
+    }
+  }
+
+  function detectBrowserOption() {
+    try {
+      const rootUrl = String(extApi?.runtime?.getURL?.('') || '');
+      if (rootUrl.startsWith('moz-extension://')) return 'Firefox (Desktop)';
+    } catch (_) {}
+
+    const ua = String(navigator.userAgent || '');
+    if (/firefox|fxios/i.test(ua)) return 'Firefox (Desktop)';
+
+    try {
+      const brands = Array.isArray(navigator.userAgentData?.brands)
+        ? navigator.userAgentData.brands.map((b) => String(b.brand || '')).join(' ')
+        : '';
+      if (/edge|brave|opera|vivaldi|arc/i.test(brands)) {
+        return 'Brave / Edge / Other Chromium';
+      }
+    } catch (_) {}
+
+    if (/edg\/|edga\/|opr\/|opera|vivaldi|brave/i.test(ua) || Boolean(navigator.brave)) {
+      return 'Brave / Edge / Other Chromium';
+    }
+    return 'Chrome';
+  }
+
+  function buildDiagnosticsSummary() {
+    const version = getExtensionVersion() || 'unknown';
+    const browser = detectBrowserOption();
+    const screenSize =
+      typeof window !== 'undefined' && window.screen
+        ? `${window.screen.width}x${window.screen.height}`
+        : 'unknown';
+    const flags = [
+      `enabled=${Boolean(current.enabled)}`,
+      `timeline=${Boolean(current.showMidlineTimeline)}`,
+      `dualGY=${Boolean(current.alwaysShowOpponentGraveyard)}`,
+      `logsLeft=${Boolean(current.autoOpenLogsLeft)}`,
+      `stackAnchor=${Boolean(current.anchorStackTopLeft)}`,
+      `persistWin=${Boolean(current.windowPersistence?.enabled)}`,
+      `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}`,
+      `palette=${current.colorblindMode || 'none'}`,
+    ];
+    return {
+      version,
+      browser,
+      screenSize,
+      configFlags: flags.join(', '),
+      compactLine: `Upkeep ${version} · ${browser} · ${screenSize}`,
+      markdownBlock: [
+        '---',
+        '**Environment & Upkeep Diagnostics**',
+        `- Upkeep: \`${version}\``,
+        `- Browser: ${browser}`,
+        `- Screen: \`${screenSize}\``,
+        `- Config: \`${flags.join(', ')}\``,
+      ].join('\n'),
+    };
+  }
+
+  function updateBugDiagnosticsPreview() {
+    const previewEl = document.getElementById('bug-diag-preview');
+    const includeEl = document.getElementById('bug-include-diag');
+    if (!previewEl) return;
+    const show = includeEl ? includeEl.checked : true;
+    previewEl.hidden = !show;
+    if (show) {
+      previewEl.textContent = buildDiagnosticsSummary().compactLine;
+    }
+  }
+
+  function setBugFeedback(message, isError) {
+    const el = document.getElementById('bug-feedback');
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = '';
+      el.classList.remove('is-error');
+      return;
+    }
+    el.textContent = message;
+    el.classList.toggle('is-error', Boolean(isError));
+    el.hidden = false;
+  }
+
+  function setActiveTab(tabId) {
+    activeTab = tabId === 'bug' ? 'bug' : 'settings';
+    const isBug = activeTab === 'bug';
+    const tabSettings = document.getElementById('tab-settings');
+    const tabBug = document.getElementById('tab-bug');
+    const settingsPanel = document.getElementById('settings-content');
+    const bugPanel = document.getElementById('bug-panel');
+    const footer = document.getElementById('popup-footer');
+
+    if (tabSettings) {
+      tabSettings.classList.toggle('is-active', !isBug);
+      tabSettings.setAttribute('aria-selected', !isBug ? 'true' : 'false');
+    }
+    if (tabBug) {
+      tabBug.classList.toggle('is-active', isBug);
+      tabBug.setAttribute('aria-selected', isBug ? 'true' : 'false');
+    }
+    if (settingsPanel) settingsPanel.hidden = isBug;
+    if (footer) footer.hidden = isBug;
+    if (bugPanel) bugPanel.hidden = !isBug;
+
+    updateEnabledUi();
+    if (isBug) {
+      updateBugDiagnosticsPreview();
+      document.getElementById('bug-title')?.focus();
+    }
+  }
+
+  function openGitHubUrl(targetUrl) {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') return;
+    const safeHref = parsed.toString();
+    if (extApi?.tabs?.create) {
+      try {
+        extApi.tabs.create({ url: safeHref });
+        return;
+      } catch (_) {}
+    }
+    const link = document.createElement('a');
+    link.href = safeHref;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.click();
+  }
+
+  function isValidRelayUrl(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || '').trim());
+      return parsed.protocol === 'https:';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setupTabsAndBugReporter() {
+    document.getElementById('tab-settings')?.addEventListener('click', () => setActiveTab('settings'));
+    document.getElementById('tab-bug')?.addEventListener('click', () => setActiveTab('bug'));
+
+    const form = document.getElementById('bug-report-form');
+    const typeBugBtn = document.getElementById('bug-type-bug');
+    const typeFeatureBtn = document.getElementById('bug-type-feature');
+    const titleInput = document.getElementById('bug-title');
+    const areaSelect = document.getElementById('bug-area');
+    const descLabel = document.getElementById('bug-description-label');
+    const descInput = document.getElementById('bug-description');
+    const stepsLabel = document.getElementById('bug-steps-label');
+    const stepsInput = document.getElementById('bug-steps');
+    const contactInput = document.getElementById('bug-contact');
+    const includeDiag = document.getElementById('bug-include-diag');
+    const submitBtn = document.getElementById('btn-bug-submit');
+    const copyBtn = document.getElementById('btn-bug-copy');
+    let feedbackType = 'bug';
+    let isSubmitting = false;
+
+    const setLabelWithSuffix = (labelEl, text, suffixText, suffixClass) => {
+      if (!labelEl) return;
+      while (labelEl.firstChild) labelEl.removeChild(labelEl.firstChild);
+      labelEl.appendChild(document.createTextNode(`${text} `));
+      const span = document.createElement('span');
+      span.className = suffixClass;
+      span.textContent = suffixText;
+      labelEl.appendChild(span);
+    };
+
+    const setFeedbackType = (nextType) => {
+      feedbackType = nextType === 'feature' ? 'feature' : 'bug';
+      const isFeature = feedbackType === 'feature';
+      if (typeBugBtn) {
+        typeBugBtn.classList.toggle('is-active', !isFeature);
+        typeBugBtn.setAttribute('aria-checked', !isFeature ? 'true' : 'false');
+      }
+      if (typeFeatureBtn) {
+        typeFeatureBtn.classList.toggle('is-active', isFeature);
+        typeFeatureBtn.setAttribute('aria-checked', isFeature ? 'true' : 'false');
+      }
+      if (titleInput) {
+        titleInput.placeholder = isFeature
+          ? 'e.g. Custom hotkey to toggle Exile pop-out'
+          : 'e.g. Graveyard window resets on new match';
+      }
+      setLabelWithSuffix(
+        descLabel,
+        isFeature ? 'Proposed feature' : 'What happened?',
+        '*',
+        'bug-req'
+      );
+      if (descInput) {
+        descInput.placeholder = isFeature
+          ? 'Describe the feature or UI improvement you would like...'
+          : 'Describe what went wrong and what you expected...';
+      }
+      setLabelWithSuffix(
+        stepsLabel,
+        isFeature ? 'Problem / use case' : 'Steps to reproduce',
+        '(optional)',
+        'bug-opt'
+      );
+      if (stepsInput) {
+        stepsInput.placeholder = isFeature
+          ? 'When during a match on endstep.cc would this help?'
+          : '1. Start a match on endstep.cc\n2. ...';
+      }
+      if (submitBtn && !isSubmitting) {
+        submitBtn.textContent = isFeature ? 'Send Feature Request' : 'Send Bug Report';
+      }
+      setBugFeedback('', false);
+    };
+
+    typeBugBtn?.addEventListener('click', () => setFeedbackType('bug'));
+    typeFeatureBtn?.addEventListener('click', () => setFeedbackType('feature'));
+
+    includeDiag?.addEventListener('change', updateBugDiagnosticsPreview);
+    updateBugDiagnosticsPreview();
+
+    const readPayload = () => {
+      const type = feedbackType;
+      const title = String(titleInput?.value || '').trim().slice(0, 120);
+      const area = String(areaSelect?.value || '').trim();
+      const description = String(descInput?.value || '').trim().slice(0, 1400);
+      const steps = String(stepsInput?.value || '').trim().slice(0, 900);
+      const contact = String(contactInput?.value || '').trim().slice(0, 64);
+      const withDiag = includeDiag ? includeDiag.checked : true;
+      const diag = buildDiagnosticsSummary();
+      const extraParts = [
+        ...(contact ? [`**Reporter:** ${contact}`] : []),
+        ...(withDiag ? [diag.markdownBlock] : []),
+      ];
+      const fullDescription =
+        extraParts.length > 0 ? `${description}\n\n${extraParts.join('\n\n')}` : description;
+      return { type, title, area, description, fullDescription, steps, contact, withDiag, diag };
+    };
+
+    const openPrefilledGitHubFallback = (payload) => {
+      const url = new URL(GITHUB_ISSUES_NEW_URL);
+      if (payload.type === 'feature') {
+        url.searchParams.set('template', 'feature_request.yml');
+        url.searchParams.set('labels', 'enhancement');
+        url.searchParams.set('title', `[Feature]: ${payload.title}`);
+        url.searchParams.set('proposal', payload.fullDescription);
+        if (payload.steps) url.searchParams.set('problem', payload.steps);
+      } else {
+        url.searchParams.set('template', 'bug_report.yml');
+        url.searchParams.set('labels', 'bug');
+        url.searchParams.set('title', `[Bug]: ${payload.title}`);
+        url.searchParams.set('browser', payload.diag.browser);
+        url.searchParams.set('version', payload.diag.version);
+        if (payload.area) url.searchParams.set('area', payload.area);
+        url.searchParams.set('description', payload.fullDescription);
+        if (payload.steps) url.searchParams.set('steps', payload.steps);
+      }
+      openGitHubUrl(url.toString());
+    };
+
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (isSubmitting) return;
+
+      const payload = readPayload();
+      const isFeature = payload.type === 'feature';
+      if (!payload.title) {
+        setBugFeedback(
+          isFeature ? 'Please enter a short feature title.' : 'Please enter a short bug title.',
+          true
+        );
+        titleInput?.focus();
+        return;
+      }
+      if (!payload.description) {
+        setBugFeedback(
+          isFeature ? 'Please describe the feature you want.' : 'Please describe what happened.',
+          true
+        );
+        descInput?.focus();
+        return;
+      }
+
+      if (!isValidRelayUrl(BUG_REPORT_ENDPOINT)) {
+        openPrefilledGitHubFallback(payload);
+        setBugFeedback('Opening pre-filled GitHub Issue...', false);
+        return;
+      }
+
+      isSubmitting = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Sending...';
+      }
+      setBugFeedback('Creating GitHub issue...', false);
+
+      try {
+        const res = await fetch(BUG_REPORT_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            type: payload.type,
+            title: payload.title,
+            area: payload.area,
+            description: payload.description,
+            steps: payload.steps,
+            contact: payload.contact,
+            version: payload.diag.version,
+            browser: payload.diag.browser,
+            screen: payload.withDiag ? payload.diag.screenSize : '',
+            configFlags: payload.withDiag ? payload.diag.configFlags : '',
+          }),
+        });
+
+        let data = null;
+        try {
+          data = await res.json();
+        } catch (_) {}
+
+        if (!res.ok) {
+          setBugFeedback(
+            (data && typeof data.error === 'string' && data.error) ||
+              `Send failed (HTTP ${res.status}). Try "Copy Report".`,
+            true
+          );
+          return;
+        }
+
+        if (titleInput) titleInput.value = '';
+        if (descInput) descInput.value = '';
+        if (stepsInput) stepsInput.value = '';
+        const numSuffix = data?.issueNumber ? ` (#${data.issueNumber})` : '';
+        setBugFeedback(
+          `${isFeature ? 'Feature request' : 'Bug report'} submitted to GitHub${numSuffix}. Thank you!`,
+          false
+        );
+      } catch (_) {
+        setBugFeedback('Network error — try again or use "Copy Report".', true);
+      } finally {
+        isSubmitting = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent =
+            feedbackType === 'feature' ? 'Send Feature Request' : 'Send Bug Report';
+        }
+      }
+    });
+
+    copyBtn?.addEventListener('click', async () => {
+      const payload = readPayload();
+      const isFeature = payload.type === 'feature';
+      if (!payload.title && !payload.description) {
+        setBugFeedback('Fill in the title or description before copying.', true);
+        titleInput?.focus();
+        return;
+      }
+      const prefix = isFeature ? '[Feature]' : '[Bug]';
+      const md = [
+        `### ${prefix}: ${payload.title || 'Untitled'}`,
+        '',
+        `- **Area:** ${payload.area || 'Other'}`,
+        `- **Upkeep:** ${payload.diag.version}`,
+        `- **Browser:** ${payload.diag.browser}`,
+        ...(payload.contact ? [`- **Reporter:** ${payload.contact}`] : []),
+        '',
+        `#### ${isFeature ? 'Proposed feature' : 'What happened'}`,
+        payload.fullDescription || '_Not provided_',
+        ...(payload.steps
+          ? ['', `#### ${isFeature ? 'Problem / use case' : 'Steps to reproduce'}`, payload.steps]
+          : []),
+      ].join('\n');
+
+      try {
+        await navigator.clipboard.writeText(md);
+        setBugFeedback('Copied to clipboard.', false);
+      } catch (_) {
+        setBugFeedback('Could not access clipboard in this browser.', true);
+      }
+    });
   }
 
   async function init() {
@@ -666,6 +1055,7 @@
 
     setupColorEditorEvents();
     renderColorGrid();
+    setupTabsAndBugReporter();
     updateEnabledUi();
 
     document.getElementById('btn-options')?.addEventListener('click', () => {

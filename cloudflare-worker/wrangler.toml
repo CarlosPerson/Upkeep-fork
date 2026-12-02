@@ -1,0 +1,9 @@
+name = "upkeep-github-issues"
+main = "upkeep-github-issues-worker.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# Never put secrets in this file!
+# Configure encrypted secrets in Cloudflare Dashboard or GitHub Actions:
+#   - GITHUB_TOKEN        (Fine-Grained PAT: LPauzies/Upkeep -> Issues: Read & Write)
+#   - DISCORD_WEBHOOK_URL (Optional Discord Webhook URL to log created issues)
