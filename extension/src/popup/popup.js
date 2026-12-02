@@ -518,7 +518,23 @@
     });
   }
 
+  function renderVersionBadge() {
+    const versionEl = document.getElementById('app-version');
+    if (!versionEl) return;
+    try {
+      const manifest = extApi?.runtime?.getManifest?.();
+      const rawVersion = manifest?.version_name || manifest?.version;
+      if (rawVersion) {
+        const clean = String(rawVersion).trim();
+        versionEl.textContent = clean.startsWith('v') ? clean : `v${clean}`;
+        versionEl.title = `Upkeep ${versionEl.textContent}`;
+        versionEl.hidden = false;
+      }
+    } catch (_) {}
+  }
+
   async function init() {
+    renderVersionBadge();
     const saved = await loadStored();
     if (saved && typeof saved === 'object') {
       const mode = COLOR_PRESETS[saved.colorblindMode] ? saved.colorblindMode : 'none';

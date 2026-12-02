@@ -218,7 +218,12 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
                     U
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-[#F4F6FA] leading-tight">Upkeep</div>
+                    <div className="flex items-center gap-1.5">
+                      <div className="text-xs font-bold text-[#F4F6FA] leading-tight">Upkeep</div>
+                      <span className="px-1 py-[1px] rounded-none border border-[#C9A45C]/45 bg-[#C9A45C]/12 text-[#E6C67E] font-mono text-[9.5px] font-bold leading-tight">
+                        v{config.version}
+                      </span>
+                    </div>
                     <div
                       className={`text-[10.5px] font-semibold leading-tight ${
                         config.enabled ? 'text-[#4CB782]' : 'text-[#E06C75]'
