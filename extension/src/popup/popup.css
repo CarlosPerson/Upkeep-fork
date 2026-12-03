@@ -3,12 +3,13 @@
 }
 
 body {
-  width: 344px;
+  width: 560px;
   margin: 0;
   background: #0b0e14;
   color: #f4f6fa;
   font-family: 'Helvetica Neue', Helvetica, Arial, -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 12.5px;
+  font-size: 12px;
+  overflow-x: hidden;
 }
 
 .header {
@@ -16,7 +17,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 15px;
+  padding: 10px 16px;
   border-bottom: 1px solid rgba(244, 246, 250, 0.1);
   background: #141a26;
 }
@@ -134,6 +135,12 @@ body[data-enabled="false"] .status-text {
   background: #c9a45c;
 }
 
+.donate-bar {
+  padding: 8px 15px;
+  background: #101520;
+  border-bottom: 1px solid rgba(244, 246, 250, 0.1);
+}
+
 .popup-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -198,8 +205,24 @@ body[data-enabled="false"] .status-text {
 }
 
 .content {
-  padding: 10px 15px 12px;
+  padding: 10px 16px 12px;
   transition: opacity 150ms ease;
+}
+
+.settings-top-grid {
+  display: grid;
+  grid-template-columns: 1.18fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.settings-col {
+  min-width: 0;
+}
+
+.settings-col--right {
+  padding-left: 16px;
+  border-left: 1px solid rgba(244, 246, 250, 0.08);
 }
 
 body[data-enabled="false"] .content {
@@ -212,7 +235,7 @@ body[data-enabled="false"] .content {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 2px 0 6px;
+  margin: 0 0 6px;
 }
 
 .section-head .section-label {
@@ -225,7 +248,7 @@ body[data-enabled="false"] .content {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #8490a3;
-  margin: 2px 0 5px;
+  margin: 0 0 6px;
 }
 
 .btn-inline {
@@ -250,15 +273,15 @@ body[data-enabled="false"] .content {
 .divider {
   height: 1px;
   background: rgba(244, 246, 250, 0.08);
-  margin: 7px 0 8px;
+  margin: 9px 0 8px;
 }
 
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 4.5px 0;
+  gap: 8px;
+  padding: 3.5px 0;
   color: #e4e8f0;
   cursor: pointer;
   user-select: none;
@@ -269,8 +292,8 @@ body[data-enabled="false"] .content {
 }
 
 .row input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   margin: 0;
   accent-color: #c9a45c;
   cursor: pointer;
@@ -281,20 +304,20 @@ body[data-enabled="false"] .content {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
+  gap: 8px;
+  margin-top: 5px;
   color: #e4e8f0;
 }
 
 .select-input {
-  width: 176px;
-  padding: 5px 8px;
+  width: 146px;
+  padding: 4px 7px;
   border-radius: 0;
   border: 1px solid rgba(244, 246, 250, 0.16);
   background: #141a26;
   color: #f4f6fa;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -306,15 +329,15 @@ body[data-enabled="false"] .content {
 
 .colors-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
 
 .color-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 6px;
+  gap: 5px;
+  padding: 4px 5px;
   background: #141a26;
   border: 1px solid rgba(244, 246, 250, 0.11);
   border-radius: 0;
@@ -339,8 +362,8 @@ body[data-enabled="false"] .content {
 }
 
 .color-swatch {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   border: 1px solid rgba(244, 246, 250, 0.28);
   border-radius: 0;
   flex-shrink: 0;
@@ -559,9 +582,11 @@ body[data-enabled="false"] .content {
 
 .footer {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 15px 12px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px 10px;
   border-top: 1px solid rgba(244, 246, 250, 0.1);
   background: #141a26;
 }
@@ -569,7 +594,8 @@ body[data-enabled="false"] .content {
 .shortcuts-hint {
   font-size: 10.5px;
   color: #8490a3;
-  text-align: center;
+  text-align: left;
+  white-space: nowrap;
 }
 
 .shortcuts-hint kbd {
@@ -585,17 +611,18 @@ body[data-enabled="false"] .content {
 }
 
 .btn-secondary {
-  width: 100%;
-  padding: 8px 12px;
+  width: auto;
+  padding: 7px 12px;
   border-radius: 0;
   border: 1px solid rgba(201, 164, 92, 0.45);
   background: rgba(201, 164, 92, 0.12);
   color: #e6c67e;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
@@ -687,10 +714,22 @@ body[data-enabled="false"] .content {
   gap: 8px;
 }
 
+.bug-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
 .bug-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+
+.bug-field--stack {
+  gap: 5px;
 }
 
 .bug-label {
@@ -764,12 +803,12 @@ body[data-enabled="false"] .content {
 }
 
 .bug-diag-preview {
-  padding: 5px 8px;
+  padding: 4px 7px;
   border: 1px solid rgba(244, 246, 250, 0.09);
   background: #111621;
   color: #8490a3;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-size: 9.5px;
   line-height: 1.35;
   word-break: break-word;
 }
@@ -799,13 +838,13 @@ body[data-enabled="false"] .content {
 
 .bug-actions {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   gap: 6px;
   margin-top: 2px;
 }
 
 .btn-bug-primary {
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: 0;
   border: 1px solid #c9a45c;
   background: #c9a45c;
@@ -828,7 +867,11 @@ body[data-enabled="false"] .content {
   cursor: wait;
 }
 
-.btn-bug-secondary {
+.btn-bug-secondary,
+.btn-bug-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 8px 10px;
   border-radius: 0;
   border: 1px solid rgba(244, 246, 250, 0.18);
@@ -839,29 +882,14 @@ body[data-enabled="false"] .content {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 120ms ease, color 120ms ease;
 }
 
-.btn-bug-secondary:hover {
+.btn-bug-secondary:hover,
+.btn-bug-link:hover {
   border-color: #c9a45c;
   color: #e6c67e;
-}
-
-.bug-footer-links {
-  margin-top: 2px;
-  text-align: center;
-}
-
-.bug-link {
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #8490a3;
-  text-decoration: none;
-}
-
-.bug-link:hover {
-  color: #e6c67e;
-  text-decoration: underline;
 }

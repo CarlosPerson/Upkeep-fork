@@ -77,6 +77,24 @@ code {
   color: #e6c67e;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 680px) {
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .topbar-actions {
+    justify-content: flex-end;
+  }
+}
+
 .btn-primary {
   padding: 9px 18px;
   border-radius: 0;
@@ -94,6 +112,40 @@ code {
 
 .btn-primary:hover {
   background: #d9b56c;
+}
+
+.btn-donate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 0;
+  border: 1px solid rgba(110, 168, 240, 0.38);
+  background: rgba(110, 168, 240, 0.08);
+  color: #9ec5f8;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.btn-donate:hover {
+  background: rgba(110, 168, 240, 0.18);
+  border-color: #6ea8f0;
+  color: #dcebff;
+}
+
+.btn-donate-icon {
+  display: block;
+  flex-shrink: 0;
+  color: #6ea8f0;
 }
 
 .btn-ghost {

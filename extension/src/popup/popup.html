@@ -26,6 +26,21 @@
       </label>
     </header>
 
+    <div class="donate-bar">
+      <a
+        id="btn-donate"
+        class="btn-donate"
+        href="https://www.paypal.com/donate/?hosted_button_id=KG4BYMHFBMWCN"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <svg class="btn-donate-icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="currentColor">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+        </svg>
+        <span>Donate via PayPal</span>
+      </a>
+    </div>
+
     <nav class="popup-tabs" role="tablist" aria-label="Upkeep popup sections">
       <button
         type="button"
@@ -57,74 +72,79 @@
     </div>
 
     <main class="content" id="settings-content" role="tabpanel" aria-labelledby="tab-settings">
-      <div class="section-label">Layout &amp; Panels</div>
-      <label class="row">
-        <span>Horizontal Phase Timeline (midline)</span>
-        <input type="checkbox" id="toggle-timeline" />
-      </label>
-      <label class="row">
-        <span>Dual Graveyards in right rail (Opp + You)</span>
-        <input type="checkbox" id="toggle-gy" />
-      </label>
-      <label class="row">
-        <span>Auto-open &amp; dock Game Log (left rail)</span>
-        <input type="checkbox" id="toggle-logs" />
-      </label>
-      <label class="row">
-        <span>Hide right-side action notifications</span>
-        <input type="checkbox" id="toggle-toasts" />
-      </label>
-      <label class="row">
-        <span>Anchor "The Stack" at top-left of board</span>
-        <input type="checkbox" id="toggle-stack" />
-      </label>
-      <label class="row">
-        <span>Persist pop-out window layouts</span>
-        <input type="checkbox" id="toggle-persist-windows" />
-      </label>
-      <label class="select-row" for="select-layout-profile" id="layout-profile-row">
-        <span>Layout profile</span>
-        <select id="select-layout-profile" class="select-input">
-          <option value="default">Default Layout</option>
-        </select>
-      </label>
+      <div class="settings-top-grid">
+        <div class="settings-col">
+          <div class="section-label">Layout &amp; Panels</div>
+          <label class="row">
+            <span>Horizontal Phase Timeline (midline)</span>
+            <input type="checkbox" id="toggle-timeline" />
+          </label>
+          <label class="row">
+            <span>Dual Graveyards in right rail (Opp + You)</span>
+            <input type="checkbox" id="toggle-gy" />
+          </label>
+          <label class="row">
+            <span>Auto-open &amp; dock Game Log (left rail)</span>
+            <input type="checkbox" id="toggle-logs" />
+          </label>
+          <label class="row">
+            <span>Hide right-side action notifications</span>
+            <input type="checkbox" id="toggle-toasts" />
+          </label>
+          <label class="row">
+            <span>Anchor "The Stack" at top-left of board</span>
+            <input type="checkbox" id="toggle-stack" />
+          </label>
+          <label class="row">
+            <span>Persist pop-out window layouts</span>
+            <input type="checkbox" id="toggle-persist-windows" />
+          </label>
+        </div>
 
-      <div class="divider"></div>
-      <div class="section-label">Readability</div>
-      <label class="row">
-        <span>High-legibility Player Plates</span>
-        <input type="checkbox" id="toggle-hud" />
-      </label>
-      <label class="row">
-        <span>Card hover zoom in Graveyards</span>
-        <input type="checkbox" id="toggle-zoom" />
-      </label>
+        <div class="settings-col settings-col--right">
+          <div class="section-label">Readability &amp; Presets</div>
+          <label class="row">
+            <span>High-legibility Player Plates</span>
+            <input type="checkbox" id="toggle-hud" />
+          </label>
+          <label class="row">
+            <span>Card hover zoom in Graveyards</span>
+            <input type="checkbox" id="toggle-zoom" />
+          </label>
+          <label class="row">
+            <span>Subtle battlefield texture</span>
+            <input type="checkbox" id="toggle-bf-texture" />
+          </label>
+          <label class="select-row" for="select-layout-profile" id="layout-profile-row">
+            <span>Layout profile</span>
+            <select id="select-layout-profile" class="select-input">
+              <option value="default">Default Layout</option>
+            </select>
+          </label>
+          <label class="select-row" for="select-colorblind">
+            <span>Colorblind</span>
+            <select id="select-colorblind" class="select-input">
+              <option value="none">Standard</option>
+              <option value="deuteranopia">Deuteranopia / Protanopia</option>
+              <option value="tritanopia">Tritanopia</option>
+              <option value="high-contrast">High Contrast</option>
+            </select>
+          </label>
+          <label class="select-row" for="select-bf-style">
+            <span>Battlefield</span>
+            <select id="select-bf-style" class="select-input">
+              <option value="solid">Solid (Upkeep)</option>
+              <option value="gradient">Gradient (Endstep)</option>
+            </select>
+          </label>
+        </div>
+      </div>
 
       <div class="divider"></div>
       <div class="section-head">
         <div class="section-label">Colors &amp; Colorblind</div>
         <button type="button" id="btn-reset-colors" class="btn-inline">Reset</button>
       </div>
-      <label class="select-row" for="select-colorblind">
-        <span>Colorblind preset</span>
-        <select id="select-colorblind" class="select-input">
-          <option value="none">Standard</option>
-          <option value="deuteranopia">Deuteranopia / Protanopia</option>
-          <option value="tritanopia">Tritanopia</option>
-          <option value="high-contrast">High Contrast</option>
-        </select>
-      </label>
-      <label class="select-row" for="select-bf-style">
-        <span>Battlefield style</span>
-        <select id="select-bf-style" class="select-input">
-          <option value="solid">Solid (Upkeep)</option>
-          <option value="gradient">Gradient (Endstep)</option>
-        </select>
-      </label>
-      <label class="row">
-        <span>Subtle battlefield texture</span>
-        <input type="checkbox" id="toggle-bf-texture" />
-      </label>
       <div id="popup-colors-grid" class="colors-grid"></div>
       <div id="popup-color-editor" class="color-editor" hidden>
         <div class="color-editor-head">
@@ -181,34 +201,36 @@
       </div>
 
       <form id="bug-report-form" class="bug-form" novalidate>
-        <div class="bug-field">
-          <label for="bug-title" class="bug-label">Title <span class="bug-req">*</span></label>
-          <input
-            type="text"
-            id="bug-title"
-            class="bug-input"
-            maxlength="120"
-            placeholder="e.g. Graveyard window resets on new match"
-            autocomplete="off"
-            required
-          />
-        </div>
+        <div class="bug-row-2">
+          <div class="bug-field">
+            <label for="bug-title" class="bug-label">Title <span class="bug-req">*</span></label>
+            <input
+              type="text"
+              id="bug-title"
+              class="bug-input"
+              maxlength="120"
+              placeholder="e.g. Graveyard window resets on new match"
+              autocomplete="off"
+              required
+            />
+          </div>
 
-        <div class="bug-field">
-          <label for="bug-area" class="bug-label">Affected Area</label>
-          <select id="bug-area" class="bug-select">
-            <option value="Horizontal Phase Timeline (midline)">Horizontal Phase Timeline (midline)</option>
-            <option value="Turn / Priority header (top-right)">Turn / Priority header (top-right)</option>
-            <option value="Opponent Graveyard / Your Graveyard (right rail)">Opponent / Your Graveyard (right rail)</option>
-            <option value="Game Log (left rail)">Game Log (left rail)</option>
-            <option value="Decision Surface / Auto-Pass">Decision Surface / Auto-Pass</option>
-            <option value="Player Plates (Life / Deck / Hand / GY / Exile / Targeting)">Player Plates (Life / Deck / Hand / GY / Exile)</option>
-            <option value="The Stack / Floating Modals / Right-click Menus">The Stack / Floating Modals / Right-click Menus</option>
-            <option value="Persistent Pop-out Windows / Layout Profiles">Persistent Pop-out Windows / Layout Profiles</option>
-            <option value="Toolbar Icon / Settings Popup (ON/OFF)">Toolbar Icon / Settings Popup (ON/OFF)</option>
-            <option value="Auto-update / Installation (.xpi / .zip)">Auto-update / Installation (.xpi / .zip)</option>
-            <option value="Other">Other</option>
-          </select>
+          <div class="bug-field">
+            <label for="bug-area" class="bug-label">Affected Area</label>
+            <select id="bug-area" class="bug-select">
+              <option value="Horizontal Phase Timeline (midline)">Horizontal Phase Timeline (midline)</option>
+              <option value="Turn / Priority header (top-right)">Turn / Priority header (top-right)</option>
+              <option value="Opponent Graveyard / Your Graveyard (right rail)">Opponent / Your Graveyard (right rail)</option>
+              <option value="Game Log (left rail)">Game Log (left rail)</option>
+              <option value="Decision Surface / Auto-Pass">Decision Surface / Auto-Pass</option>
+              <option value="Player Plates (Life / Deck / Hand / GY / Exile / Targeting)">Player Plates (Life / Deck / Hand / GY / Exile)</option>
+              <option value="The Stack / Floating Modals / Right-click Menus">The Stack / Floating Modals / Right-click Menus</option>
+              <option value="Persistent Pop-out Windows / Layout Profiles">Persistent Pop-out Windows / Layout Profiles</option>
+              <option value="Toolbar Icon / Settings Popup (ON/OFF)">Toolbar Icon / Settings Popup (ON/OFF)</option>
+              <option value="Auto-update / Installation (.xpi / .zip)">Auto-update / Installation (.xpi / .zip)</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
         </div>
 
         <div class="bug-field">
@@ -223,34 +245,35 @@
           ></textarea>
         </div>
 
-        <div class="bug-field">
-          <label for="bug-steps" class="bug-label" id="bug-steps-label">Steps to reproduce <span class="bug-opt">(optional)</span></label>
-          <textarea
-            id="bug-steps"
-            class="bug-textarea"
-            rows="2"
-            maxlength="900"
-            placeholder="1. Start a match on endstep.cc&#10;2. ..."
-          ></textarea>
-        </div>
+        <div class="bug-row-2">
+          <div class="bug-field">
+            <label for="bug-steps" class="bug-label" id="bug-steps-label">Steps to reproduce <span class="bug-opt">(optional)</span></label>
+            <textarea
+              id="bug-steps"
+              class="bug-textarea"
+              rows="2"
+              maxlength="900"
+              placeholder="1. Start a match on endstep.cc&#10;2. ..."
+            ></textarea>
+          </div>
 
-        <div class="bug-field">
-          <label for="bug-contact" class="bug-label">Discord / GitHub handle <span class="bug-opt">(optional)</span></label>
-          <input
-            type="text"
-            id="bug-contact"
-            class="bug-input"
-            maxlength="64"
-            placeholder="e.g. @username (if we need more info)"
-            autocomplete="off"
-          />
+          <div class="bug-field bug-field--stack">
+            <label for="bug-contact" class="bug-label">Discord / GitHub handle <span class="bug-opt">(optional)</span></label>
+            <input
+              type="text"
+              id="bug-contact"
+              class="bug-input"
+              maxlength="64"
+              placeholder="e.g. @username (for follow-up)"
+              autocomplete="off"
+            />
+            <label class="bug-diag-check">
+              <input type="checkbox" id="bug-include-diag" checked />
+              <span>Attach version, browser &amp; toggles</span>
+            </label>
+            <div class="bug-diag-preview" id="bug-diag-preview"></div>
+          </div>
         </div>
-
-        <label class="bug-diag-check">
-          <input type="checkbox" id="bug-include-diag" checked />
-          <span>Attach Upkeep version, browser &amp; active toggles</span>
-        </label>
-        <div class="bug-diag-preview" id="bug-diag-preview"></div>
 
         <div class="bug-feedback" id="bug-feedback" role="status" aria-live="polite" hidden></div>
 
@@ -261,16 +284,13 @@
           <button type="button" id="btn-bug-copy" class="btn-bug-secondary" title="Copy formatted Markdown report">
             Copy Report
           </button>
-        </div>
-
-        <div class="bug-footer-links">
           <a
             href="https://github.com/LPauzies/Upkeep/issues"
             target="_blank"
             rel="noopener noreferrer"
-            class="bug-link"
+            class="btn-bug-link"
           >
-            View existing issues on GitHub ↗
+            GitHub Issues ↗
           </a>
         </div>
       </form>
@@ -281,18 +301,6 @@
         Shortcuts: <kbd>U</kbd> On/Off · <kbd>G</kbd> Graveyards · <kbd>L</kbd> Logs
       </div>
       <button type="button" id="btn-options" class="btn-secondary">Windows, Colors &amp; DOM Settings</button>
-      <a
-        id="btn-donate"
-        class="btn-donate"
-        href="https://www.paypal.com/donate/?hosted_button_id=KG4BYMHFBMWCN"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <svg class="btn-donate-icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="currentColor">
-          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-        </svg>
-        <span>Donate via PayPal</span>
-      </a>
     </footer>
     <script src="popup.js"></script>
   </body>
