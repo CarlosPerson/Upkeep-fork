@@ -239,6 +239,7 @@
   function createGyBucket() {
     return {
       collapsed: false,
+      typeFilter: null,
       wsCards: [],
       peekCards: [],
       peekCountAtCapture: -1,
@@ -507,19 +508,24 @@
   }
 
   function computeDeliriumSummary(cards) {
-    const present = new Set();
+    const countsByType = {};
     for (const card of cards) {
       const types = Array.isArray(card.types) && card.types.length > 0
         ? card.types
         : normalizeTypesList([], card.typeLine, card.name);
+      const seenForCard = new Set();
       for (const t of types) {
-        if (DELIRIUM_SHORT[t]) present.add(t);
+        if (DELIRIUM_SHORT[t] && !seenForCard.has(t)) {
+          seenForCard.add(t);
+          countsByType[t] = (countsByType[t] || 0) + 1;
+        }
       }
     }
-    const list = DELIRIUM_CARD_TYPES.filter((t) => present.has(t));
+    const list = DELIRIUM_CARD_TYPES.filter((t) => (countsByType[t] || 0) > 0);
     return {
       count: list.length,
       types: list,
+      countsByType,
       active: list.length >= 4,
     };
   }
@@ -2087,6 +2093,11 @@
     }
 
     const delirium = computeDeliriumSummary(enrichedCards);
+    if (bucket.typeFilter && !delirium.countsByType[bucket.typeFilter]) {
+      bucket.typeFilter = null;
+    }
+    const activeFilter = bucket.typeFilter;
+
     if (deliriumEl) {
       const compactRight = document.documentElement.dataset.upkeepCompactRight === 'true';
       if (count > 0 && delirium.count > 0) {
@@ -2112,16 +2123,59 @@
       if (count > 0 && delirium.types.length > 0) {
         typesStripEl.hidden = false;
         typesStripEl.dataset.active = delirium.active ? 'true' : 'false';
+        typesStripEl.dataset.filtered = activeFilter ? 'true' : 'false';
+        typesStripEl.setAttribute('role', 'group');
+        typesStripEl.setAttribute('aria-label', 'Filter graveyard by card type');
         typesStripEl.replaceChildren();
+
+        if (delirium.types.length > 1 || activeFilter) {
+          const allBtn = document.createElement('button');
+          allBtn.type = 'button';
+          allBtn.className = 'upkeep-gy-type-tag upkeep-gy-type-tag--all';
+          allBtn.dataset.selected = activeFilter ? 'false' : 'true';
+          allBtn.setAttribute('aria-pressed', activeFilter ? 'false' : 'true');
+          allBtn.textContent = 'ALL';
+          allBtn.title = `Show all cards (${count})`;
+          allBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (bucket.typeFilter !== null) {
+              bucket.typeFilter = null;
+              renderGraveyardsDock();
+            }
+          });
+          typesStripEl.appendChild(allBtn);
+        }
+
         for (const t of delirium.types) {
-          const tag = document.createElement('span');
+          const typeCount = delirium.countsByType[t] || 0;
+          const isSelected = activeFilter === t;
+          const tag = document.createElement('button');
+          tag.type = 'button';
           tag.className = 'upkeep-gy-type-tag';
-          tag.textContent = DELIRIUM_SHORT[t] || t.slice(0, 3).toUpperCase();
-          tag.title = t;
+          tag.dataset.selected = isSelected ? 'true' : 'false';
+          tag.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+          tag.appendChild(document.createTextNode(DELIRIUM_SHORT[t] || t.slice(0, 3).toUpperCase()));
+          if (typeCount > 0) {
+            const countBadge = document.createElement('span');
+            countBadge.className = 'upkeep-gy-type-count';
+            countBadge.textContent = String(typeCount);
+            tag.appendChild(countBadge);
+          }
+          tag.title = isSelected
+            ? `Showing ${t} (${typeCount}) — click to show all cards`
+            : `Show only ${t} cards (${typeCount})`;
+          tag.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            bucket.typeFilter = bucket.typeFilter === t ? null : t;
+            renderGraveyardsDock();
+          });
           typesStripEl.appendChild(tag);
         }
       } else {
         typesStripEl.hidden = true;
+        typesStripEl.dataset.filtered = 'false';
         typesStripEl.replaceChildren();
       }
     }
@@ -2130,6 +2184,9 @@
       metaEl.textContent = bucket.statusNotice;
     } else if (count === 0) {
       metaEl.textContent = 'No cards in graveyard';
+    } else if (activeFilter) {
+      const filteredRawCount = delirium.countsByType[activeFilter] || 0;
+      metaEl.textContent = `${activeFilter} (${filteredRawCount}/${count}) · Click to clear`;
     } else if (enrichedCards.length > 0) {
       const srcLabel = source === 'ws' ? 'Live' : source === 'dialog' ? 'Live sync' : 'From log';
       metaEl.textContent = `${enrichedCards.length}/${count} card${count > 1 ? 's' : ''} · ${srcLabel}`;
@@ -2160,9 +2217,19 @@
         : 'Graveyard order: Exact order bottom → top (click to Group duplicates)';
     }
 
-    const displayCards = groupDuplicates
+    const allDisplayCards = groupDuplicates
       ? groupCardsByName(owner, enrichedCards)
       : buildOrderedGraveyardCards(owner, enrichedCards);
+
+    const displayCards = activeFilter
+      ? allDisplayCards.filter((card) => {
+          const types =
+            Array.isArray(card.types) && card.types.length > 0
+              ? card.types
+              : normalizeTypesList([], card.typeLine, card.name);
+          return types.includes(activeFilter);
+        })
+      : allDisplayCards;
 
     listEl.replaceChildren();
 
