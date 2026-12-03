@@ -120,6 +120,39 @@
         </div>
       </section>
 
+      <section class="panel" aria-labelledby="heading-gameplay">
+        <div class="panel-head">
+          <div>
+            <h2 id="heading-gameplay">Graveyard &amp; Turn Display</h2>
+            <p>Control how cards appear in Upkeep's docked graveyards and how turn numbers increment in the header and Game Log.</p>
+          </div>
+        </div>
+
+        <div class="style-row">
+          <div class="style-row-meta">
+            <span class="style-row-label">Docked Graveyard Card Layout</span>
+            <span class="style-row-hint">Use a compact overlapping stack (MTGO-style) to fit many cards cleanly, or a 2-column card grid.</span>
+          </div>
+          <div class="style-toggle" id="gy-layout-bar" role="radiogroup" aria-label="Docked graveyard card layout"></div>
+        </div>
+
+        <div class="style-row">
+          <div class="style-row-meta">
+            <span class="style-row-label">Docked Graveyard Card Order</span>
+            <span class="style-row-hint">Exact Order preserves graveyard order top-to-bottom (for Nether Shadow, Volrath's Shapeshifter, etc.); Group Duplicates merges copies with ×2 badges.</span>
+          </div>
+          <div class="style-toggle" id="gy-group-bar" role="radiogroup" aria-label="Docked graveyard card order"></div>
+        </div>
+
+        <div class="style-row">
+          <div class="style-row-meta">
+            <span class="style-row-label">Turn Counter Style</span>
+            <span class="style-row-hint">Per-Player (MTGO) increments on each player's own turn (Player 1 T1, Player 2 T1, Player 1 T2...); Total Turns shows Endstep's raw combined turn count.</span>
+          </div>
+          <div class="style-toggle" id="turn-counter-bar" role="radiogroup" aria-label="Turn counter style"></div>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="heading-colors">
         <div class="panel-head">
           <div>

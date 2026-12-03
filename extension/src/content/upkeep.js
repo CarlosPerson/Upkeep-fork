@@ -157,6 +157,9 @@
     colorblindMode: 'none',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
+    graveyardLayout: 'stacked', // 'stacked' | 'grid'
+    graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
+    perPlayerTurnCounter: true, // MTGO-style per-player turn count (P1 T1, P2 T1, P1 T2...)
     colors: { ...COLOR_PRESETS.none },
     logsWidth: 278,
     graveyardWidth: 268,
@@ -252,7 +255,11 @@
   };
 
   let peekInFlight = false;
+  let cardActionInFlight = false;
   let popoutInFlight = false;
+  let actionableCardIds = new Set();
+  let wsTurnHistory = new Map(); // rawTurnNumber -> activeOwnerKey
+  let wsPlayerCount = 2;
   let layoutsStore = createDefaultLayoutsStore();
   let liveMatchContext = { format: '', deckKey: '', deckLabel: '' };
   let resolvedProfileId = 'default';
@@ -594,6 +601,9 @@
       colorblindMode: cbMode,
       battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: saved.battlefieldTexture !== false,
+      graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+      graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
+      perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
       colors: mergedColors,
       windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       shortcuts: { ...DEFAULT_CONFIG.shortcuts, ...(saved.shortcuts || {}) },
@@ -1063,6 +1073,28 @@
     }
 
     let updated = false;
+
+    if (Array.isArray(data.actionableIds)) {
+      actionableCardIds = new Set(data.actionableIds.map((id) => String(id)));
+      updated = true;
+    }
+
+    if (data.turnInfo && typeof data.turnInfo === 'object') {
+      const tNum = Number(data.turnInfo.turnNumber);
+      const pCount = Number(data.turnInfo.playerCount);
+      if (Number.isFinite(pCount) && pCount >= 2) {
+        wsPlayerCount = Math.round(pCount);
+      }
+      if (Number.isFinite(tNum) && tNum >= 1 && data.turnInfo.activeOwner) {
+        const rounded = Math.round(tNum);
+        if (rounded === 1 && wsTurnHistory.size > 1) {
+          wsTurnHistory.clear();
+        }
+        wsTurnHistory.set(rounded, String(data.turnInfo.activeOwner));
+        updated = true;
+      }
+    }
+
     if (oppPlayer) {
       if (Array.isArray(oppPlayer.catalog)) {
         oppPlayer.catalog.forEach((c) => {
@@ -1075,6 +1107,7 @@
           const imageUrl = c.imageUrl || toCardImageUrl(c.name);
           recordCardMeta('opp', c.name, imageUrl, types, c.typeLine || '');
           return {
+            id: c.id != null ? String(c.id) : '',
             name: c.name,
             types,
             typeLine: c.typeLine || types.join(' '),
@@ -1099,6 +1132,7 @@
           const imageUrl = c.imageUrl || toCardImageUrl(c.name);
           recordCardMeta('self', c.name, imageUrl, types, c.typeLine || '');
           return {
+            id: c.id != null ? String(c.id) : '',
             name: c.name,
             types,
             typeLine: c.typeLine || types.join(' '),
@@ -1147,9 +1181,16 @@
         } catch (_) {}
       }
       if (!name || name.startsWith('{')) return;
-      const tile = img.closest('[data-card-id], [aria-label]');
+      const tile = img.closest('[data-card-id], [data-object-id], [data-id], [aria-label]');
+      const cardId = (
+        tile?.getAttribute('data-card-id') ||
+        tile?.getAttribute('data-object-id') ||
+        tile?.getAttribute('data-id') ||
+        ''
+      ).trim();
       const label = (tile?.getAttribute('aria-label') || '').trim();
       cards.push({
+        id: cardId,
         name: name || label,
         typeLine: '',
         manaCost: '',
@@ -1163,7 +1204,14 @@
       tiles.forEach((tile) => {
         const name = (tile.getAttribute('data-card-name') || tile.getAttribute('aria-label') || '').trim();
         if (!name) return;
+        const cardId = (
+          tile.getAttribute('data-card-id') ||
+          tile.getAttribute('data-object-id') ||
+          tile.getAttribute('data-id') ||
+          ''
+        ).trim();
         cards.push({
+          id: cardId,
           name,
           typeLine: '',
           manaCost: '',
@@ -1318,6 +1366,249 @@
       renderGraveyardsDock();
     }
     return captured.length > 0;
+  }
+
+  // ==========================================================================
+  // DIRECT GRAVEYARD CAST / ACTIVATE / RIGHT-CLICK FORWARDING (#10)
+  // Forwards clicks on Upkeep's docked graveyard cards directly onto Endstep's
+  // native card component so Flashback, Escape, Unearth, activated abilities,
+  // and graveyard targeting work directly without manual expansion.
+  // ==========================================================================
+  function findOpenNativeGraveyardContainer(owner) {
+    const popoutSelector =
+      owner === 'self'
+        ? '[data-zone="zone-popout-me:graveyard-display"]'
+        : '[data-zone="zone-popout-opp:graveyard-display"]';
+    const popout = querySafe(popoutSelector);
+    if (popout) {
+      const st = window.getComputedStyle(popout);
+      if (st.display !== 'none' && st.visibility !== 'hidden') {
+        return { container: popout, isPopout: true };
+      }
+    }
+    const dialogs = findOpenZoneDialogs();
+    for (const dlg of dialogs) {
+      if (classifyGraveyardDialogOwner(dlg) === owner) {
+        return { container: dlg, isPopout: false };
+      }
+    }
+    return null;
+  }
+
+  function findMatchingCardElementInContainer(container, card, occurrenceIndex) {
+    if (!container || !card) return null;
+
+    const candidateIds = [];
+    if (card.id) candidateIds.push(String(card.id));
+    if (Array.isArray(card.ids)) {
+      for (const cid of card.ids) {
+        if (cid && !candidateIds.includes(String(cid))) candidateIds.push(String(cid));
+      }
+    }
+
+    // 1. Exact card instance ID match (prefer actionable IDs first)
+    const sortedIds = candidateIds.slice().sort((a, b) => {
+      const aAct = actionableCardIds.has(a) ? 0 : 1;
+      const bAct = actionableCardIds.has(b) ? 0 : 1;
+      return aAct - bAct;
+    });
+    for (const cid of sortedIds) {
+      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(cid) : cid;
+      const byAttr =
+        querySafe(`[data-card-id="${escaped}"]`, container) ||
+        querySafe(`[data-object-id="${escaped}"]`, container) ||
+        querySafe(`[data-instance-id="${escaped}"]`, container) ||
+        querySafe(`[data-id="${escaped}"]`, container);
+      if (byAttr) {
+        return byAttr.closest('button, [role="button"], [tabindex]') || byAttr;
+      }
+    }
+
+    // 2. Fallback: match by card name & occurrence index inside container
+    const targetName = String(card.name || '').trim().toLowerCase();
+    if (!targetName) return null;
+
+    const matches = [];
+    const seenTargets = new Set();
+    const imgs = container.querySelectorAll('img[data-testid="card-img"], img[src*="/api/cards/image"], img[alt]');
+    imgs.forEach((img) => {
+      let name = (img.getAttribute('alt') || '').trim();
+      const src = img.getAttribute('src') || '';
+      if (!name && src.includes('name=')) {
+        try {
+          const u = new URL(src, window.location.origin);
+          name = (u.searchParams.get('name') || '').trim();
+        } catch (_) {}
+      }
+      if (name.toLowerCase() !== targetName) return;
+      const clickEl =
+        img.closest('button, [role="button"], [data-card-id], [data-object-id], [tabindex]') ||
+        img.parentElement ||
+        img;
+      if (!seenTargets.has(clickEl)) {
+        seenTargets.add(clickEl);
+        matches.push(clickEl);
+      }
+    });
+
+    if (matches.length === 0) {
+      const tiles = container.querySelectorAll('[data-card-name], [data-card-id][aria-label], button[aria-label]');
+      tiles.forEach((tile) => {
+        const label = (tile.getAttribute('data-card-name') || tile.getAttribute('aria-label') || '')
+          .trim()
+          .toLowerCase();
+        if (label === targetName || label.startsWith(`${targetName} `) || label.startsWith(`${targetName},`)) {
+          if (!seenTargets.has(tile)) {
+            seenTargets.add(tile);
+            matches.push(tile);
+          }
+        }
+      });
+    }
+
+    if (matches.length === 0) return null;
+    if (typeof occurrenceIndex === 'number' && occurrenceIndex >= 0 && occurrenceIndex < matches.length) {
+      return matches[occurrenceIndex];
+    }
+    return matches[matches.length - 1];
+  }
+
+  function snapshotDecisionSignature() {
+    const ds = document.querySelector('[data-zone="decision-surface"]');
+    const stackEl = findStackPanel();
+    const dsText = (ds?.textContent || '').replace(/\s+/g, ' ').trim();
+    const stackText = (stackEl?.textContent || '').replace(/\s+/g, ' ').trim();
+    const openMenus = document.querySelectorAll('[role="menu"], [data-radix-popper-content-wrapper]').length;
+    return `${dsText}||${stackText}||${openMenus}`;
+  }
+
+  async function activateGraveyardCard(owner, card, occurrenceIndex, { contextMenu = false } = {}) {
+    if (cardActionInFlight || peekInFlight) return;
+    hideCardZoom();
+
+    const gyBtn = getGraveyardButton(owner);
+    let existing = findOpenNativeGraveyardContainer(owner);
+    let openedTemporarily = false;
+    let openedDialog = null;
+
+    cardActionInFlight = true;
+    try {
+      if (!existing) {
+        if (!gyBtn || gyBtn.disabled) return;
+        const preExistingDialogs = new Set(findOpenZoneDialogs());
+        gyBtn.click();
+        openedTemporarily = true;
+
+        const deadline = Date.now() + 480;
+        while (Date.now() < deadline) {
+          await new Promise((r) => window.setTimeout(r, 35));
+          const nowPopout = findOpenNativeGraveyardContainer(owner);
+          if (nowPopout && nowPopout.isPopout) {
+            existing = nowPopout;
+            openedTemporarily = false;
+            break;
+          }
+          const newDialogs = findOpenZoneDialogs().filter((d) => !preExistingDialogs.has(d));
+          for (const dlg of newDialogs) {
+            const hasCards = Boolean(
+              dlg.querySelector('img[data-testid="card-img"], img[src*="/api/cards/image"], [data-card-id], img[alt]')
+            );
+            if (hasCards) {
+              openedDialog = dlg;
+              existing = { container: dlg, isPopout: false };
+              break;
+            }
+            if (!openedDialog) openedDialog = dlg;
+          }
+          if (existing) break;
+        }
+      }
+
+      if (!existing || !existing.container) return;
+
+      const targetEl = findMatchingCardElementInContainer(existing.container, card, occurrenceIndex);
+      if (!targetEl) return;
+
+      const beforeSig = snapshotDecisionSignature();
+      const rect = targetEl.getBoundingClientRect();
+      const clientX = Math.round(rect.left + rect.width / 2);
+      const clientY = Math.round(rect.top + rect.height / 2);
+
+      if (contextMenu) {
+        targetEl.dispatchEvent(
+          new MouseEvent('contextmenu', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            button: 2,
+            buttons: 2,
+            clientX,
+            clientY,
+          })
+        );
+      } else {
+        targetEl.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            button: 0,
+            buttons: 1,
+            clientX,
+            clientY,
+          })
+        );
+        targetEl.dispatchEvent(
+          new MouseEvent('mousedown', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            button: 0,
+            buttons: 1,
+            clientX,
+            clientY,
+          })
+        );
+        targetEl.dispatchEvent(
+          new PointerEvent('pointerup', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            button: 0,
+            buttons: 0,
+            clientX,
+            clientY,
+          })
+        );
+        targetEl.dispatchEvent(
+          new MouseEvent('mouseup', {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            button: 0,
+            buttons: 0,
+            clientX,
+            clientY,
+          })
+        );
+        targetEl.click();
+      }
+
+      // If we opened a temporary modal dialog and the click triggered an immediate game action
+      // (without opening an in-dialog choice menu), auto-close the modal so the player stays on the board.
+      if (openedTemporarily && openedDialog && openedDialog.isConnected && !contextMenu) {
+        await new Promise((r) => window.setTimeout(r, 130));
+        const hasOpenMenu = Boolean(
+          document.querySelector('[role="menu"], [data-radix-popper-content-wrapper] [role="menuitem"]')
+        );
+        const afterSig = snapshotDecisionSignature();
+        if (openedDialog.isConnected && !hasOpenMenu && afterSig !== beforeSig) {
+          closeDialogElement(openedDialog);
+        }
+      }
+    } finally {
+      cardActionInFlight = false;
+    }
   }
 
   // ==========================================================================
@@ -1566,6 +1857,36 @@
     actions.appendChild(refreshBtn);
 
     if (includeDockToggle) {
+      const layoutBtn = document.createElement('button');
+      layoutBtn.type = 'button';
+      layoutBtn.id = 'upkeep-gy-layout-btn';
+      layoutBtn.className = 'upkeep-gy-icon-btn';
+      layoutBtn.title = 'Switch graveyard card layout (Stacked / 2-Column Grid)';
+      layoutBtn.setAttribute('aria-label', 'Switch graveyard card layout');
+      layoutBtn.textContent = config.graveyardLayout === 'grid' ? '⊞' : '☰';
+      layoutBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        config.graveyardLayout = config.graveyardLayout === 'grid' ? 'stacked' : 'grid';
+        saveConfigToStorage(config);
+        renderGraveyardsDock();
+      });
+      actions.appendChild(layoutBtn);
+
+      const groupBtn = document.createElement('button');
+      groupBtn.type = 'button';
+      groupBtn.id = 'upkeep-gy-group-btn';
+      groupBtn.className = 'upkeep-gy-icon-btn';
+      groupBtn.title = 'Toggle exact graveyard order vs group duplicates';
+      groupBtn.setAttribute('aria-label', 'Toggle graveyard duplicate grouping');
+      groupBtn.textContent = config.graveyardGroupDuplicates ? '×2' : '#';
+      groupBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        config.graveyardGroupDuplicates = !config.graveyardGroupDuplicates;
+        saveConfigToStorage(config);
+        renderGraveyardsDock();
+      });
+      actions.appendChild(groupBtn);
+
       const modeBtn = document.createElement('button');
       modeBtn.type = 'button';
       modeBtn.className = 'upkeep-gy-icon-btn';
@@ -1669,11 +1990,21 @@
     for (const rawCard of cards) {
       const card = enrichCard(owner, rawCard);
       const key = card.name.toLowerCase();
+      const cid = card.id ? String(card.id) : '';
+      const isActionable = Boolean(cid && actionableCardIds.has(cid));
       if (!map.has(key)) {
-        map.set(key, { ...card, qty: 1 });
+        map.set(key, {
+          ...card,
+          ids: cid ? [cid] : [],
+          qty: 1,
+          actionable: isActionable,
+          occurrenceIndex: 0,
+        });
       } else {
         const existing = map.get(key);
         existing.qty += 1;
+        if (cid && !existing.ids.includes(cid)) existing.ids.push(cid);
+        if (isActionable) existing.actionable = true;
         if (!hasCustomPrintingUrl(existing.imageUrl) && hasCustomPrintingUrl(card.imageUrl)) {
           existing.imageUrl = card.imageUrl;
         }
@@ -1683,6 +2014,26 @@
       }
     }
     return Array.from(map.values());
+  }
+
+  function buildOrderedGraveyardCards(owner, cards) {
+    const nameCounts = new Map();
+    return cards.map((rawCard, idx) => {
+      const card = enrichCard(owner, rawCard);
+      const key = card.name.toLowerCase();
+      const occ = nameCounts.get(key) || 0;
+      nameCounts.set(key, occ + 1);
+      const cid = card.id ? String(card.id) : '';
+      return {
+        ...card,
+        ids: cid ? [cid] : [],
+        qty: 1,
+        actionable: Boolean(cid && actionableCardIds.has(cid)),
+        occurrenceIndex: occ,
+        orderPos: idx + 1,
+        totalInGy: cards.length,
+      };
+    });
   }
 
   function renderGraveyardSection(dock, owner) {
@@ -1786,7 +2137,32 @@
       metaEl.textContent = `${count} card${count > 1 ? 's' : ''} detected`;
     }
 
-    const grouped = groupCardsByName(owner, enrichedCards);
+    const layoutMode = config.graveyardLayout === 'grid' ? 'grid' : 'stacked';
+    const groupDuplicates = Boolean(config.graveyardGroupDuplicates);
+    listEl.dataset.layout = layoutMode;
+
+    const layoutBtn = dock.querySelector('#upkeep-gy-layout-btn');
+    if (layoutBtn) {
+      layoutBtn.textContent = layoutMode === 'grid' ? '⊞' : '☰';
+      layoutBtn.dataset.active = layoutMode === 'stacked' ? 'true' : 'false';
+      layoutBtn.title =
+        layoutMode === 'stacked'
+          ? 'Graveyard layout: Compact Stack (click for 2-Column Grid)'
+          : 'Graveyard layout: 2-Column Grid (click for Compact Stack)';
+    }
+
+    const groupBtn = dock.querySelector('#upkeep-gy-group-btn');
+    if (groupBtn) {
+      groupBtn.textContent = groupDuplicates ? '×2' : '#';
+      groupBtn.dataset.active = !groupDuplicates ? 'true' : 'false';
+      groupBtn.title = groupDuplicates
+        ? 'Graveyard order: Grouped duplicates (click for Exact Graveyard Order)'
+        : 'Graveyard order: Exact order bottom → top (click to Group duplicates)';
+    }
+
+    const displayCards = groupDuplicates
+      ? groupCardsByName(owner, enrichedCards)
+      : buildOrderedGraveyardCards(owner, enrichedCards);
 
     listEl.replaceChildren();
 
@@ -1801,7 +2177,7 @@
       return false;
     }
 
-    if (grouped.length === 0) {
+    if (displayCards.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'upkeep-gy-empty';
       empty.textContent = `${count} card${count > 1 ? 's' : ''} in graveyard.`;
@@ -1814,11 +2190,22 @@
       empty.appendChild(btn);
       listEl.appendChild(empty);
     } else {
-      for (const card of grouped) {
+      for (const card of displayCards) {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'upkeep-gy-row';
-        row.setAttribute('aria-label', card.qty > 1 ? `${card.name} (×${card.qty})` : card.name);
+        if (card.actionable) {
+          row.dataset.actionable = 'true';
+        }
+        const orderHint =
+          !groupDuplicates && card.orderPos
+            ? ` — #${card.orderPos} of ${card.totalInGy}${card.orderPos === card.totalInGy ? ' (Top)' : card.orderPos === 1 ? ' (Bottom)' : ''}`
+            : card.qty > 1
+            ? ` (×${card.qty})`
+            : '';
+        const actionHint = card.actionable ? ' · Click to cast / activate' : ' · Click to interact / inspect';
+        row.setAttribute('aria-label', `${card.name}${orderHint}`);
+        row.title = `${card.name}${orderHint}${actionHint}`;
 
         const thumb = document.createElement('img');
         thumb.className = 'upkeep-gy-thumb';
@@ -1836,6 +2223,13 @@
         row.appendChild(thumb);
         row.appendChild(fallback);
 
+        if (card.actionable) {
+          const playTag = document.createElement('span');
+          playTag.className = 'upkeep-gy-card-playable';
+          playTag.textContent = 'PLAY';
+          row.appendChild(playTag);
+        }
+
         if (card.qty > 1) {
           const qtyEl = document.createElement('span');
           qtyEl.className = 'upkeep-gy-card-qty';
@@ -1847,9 +2241,15 @@
         row.addEventListener('mouseleave', hideCardZoom);
         row.addEventListener('focus', () => showCardZoom(thumb.src, card.name));
         row.addEventListener('blur', hideCardZoom);
-        row.addEventListener('click', () => {
-          const btn = getGraveyardButton(owner);
-          if (btn && !btn.disabled) btn.click();
+        row.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          activateGraveyardCard(owner, card, card.occurrenceIndex, { contextMenu: false });
+        });
+        row.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          activateGraveyardCard(owner, card, card.occurrenceIndex, { contextMenu: true });
         });
 
         listEl.appendChild(row);
@@ -2573,6 +2973,160 @@
     }
   }
 
+  // ==========================================================================
+  // MTGO-STYLE PER-PLAYER TURN COUNTER (TOP-RIGHT TURN CHIP + GAME LOG) (#13)
+  // Counts each player's own turns (P1 T1, P2 T1, P1 T2...) including extra
+  // turns and multiplayer, using React-safe CSS data-attribute overlays.
+  // ==========================================================================
+  function formatReplacedTurnLabel(originalText, perPlayerTurn) {
+    if (/\bturn\s*\d+\b/i.test(originalText)) {
+      return originalText.replace(/\b(turn\s*)\d+\b/i, `$1${perPlayerTurn}`);
+    }
+    if (/\bt\s*\d+\b/i.test(originalText)) {
+      return originalText.replace(/\b(t\s*)\d+\b/i, `$1${perPlayerTurn}`);
+    }
+    if (/^\s*\d+\s*$/.test(originalText)) {
+      return String(perPlayerTurn);
+    }
+    return originalText;
+  }
+
+  function extractRawTurnNumber(text) {
+    if (!text) return null;
+    const m =
+      /\bturn\s*(\d+)\b/i.exec(text) ||
+      /\bt\s*(\d+)\b/i.exec(text) ||
+      /^\s*(\d+)\s*$/.exec(text);
+    if (!m) return null;
+    const n = parseInt(m[1], 10);
+    return Number.isFinite(n) && n >= 1 ? n : null;
+  }
+
+  function clearPerPlayerTurnDisplays() {
+    document.querySelectorAll('[data-upkeep-turn-display]').forEach((el) => {
+      delete el.dataset.upkeepTurnDisplay;
+    });
+  }
+
+  function syncPerPlayerTurnCounter() {
+    if (!config.perPlayerTurnCounter) {
+      clearPerPlayerTurnDisplays();
+      return;
+    }
+
+    const turnMap = new Map(); // rawTurn -> perPlayerTurn
+    const logTurnEls = Array.from(document.querySelectorAll('[data-gamelog-panel] .gl-turn'));
+    const parsedLogTurns = [];
+
+    for (const headerEl of logTurnEls) {
+      const numEl = headerEl.querySelector('.gl-turn-num') || headerEl;
+      const numText = (numEl.textContent || '').trim();
+      const rawTurn = extractRawTurnNumber(numText) ?? extractRawTurnNumber(headerEl.textContent || '');
+      if (!rawTurn) continue;
+
+      let ownerKey = '';
+      if (headerEl.classList.contains('gl-turn--you')) {
+        ownerKey = 'you';
+      } else if (headerEl.classList.contains('gl-turn--opp')) {
+        ownerKey = 'opp';
+      } else {
+        const cleaned = (headerEl.textContent || '')
+          .replace(/\bturn\s*\d+\b/gi, '')
+          .replace(/\bt\s*\d+\b/gi, '')
+          .replace(/[·•:\-—]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toLowerCase();
+        ownerKey = cleaned || `p${(rawTurn - 1) % Math.max(2, wsPlayerCount)}`;
+      }
+      parsedLogTurns.push({ headerEl, numEl, numText, rawTurn, ownerKey });
+    }
+
+    const hasCompleteLogFromTurn1 = parsedLogTurns.length > 0 && parsedLogTurns[0].rawTurn === 1;
+    if (hasCompleteLogFromTurn1) {
+      const countsByOwner = new Map();
+      for (const entry of parsedLogTurns) {
+        const nextCount = (countsByOwner.get(entry.ownerKey) || 0) + 1;
+        countsByOwner.set(entry.ownerKey, nextCount);
+        turnMap.set(entry.rawTurn, nextCount);
+      }
+    } else if (wsTurnHistory.has(1)) {
+      const sortedTurns = Array.from(wsTurnHistory.entries()).sort((a, b) => a[0] - b[0]);
+      const countsByOwner = new Map();
+      for (const [rawT, ownerKey] of sortedTurns) {
+        const nextCount = (countsByOwner.get(ownerKey) || 0) + 1;
+        countsByOwner.set(ownerKey, nextCount);
+        turnMap.set(rawT, nextCount);
+      }
+    }
+
+    const resolvePlayerTurn = (rawTurn) => {
+      if (turnMap.has(rawTurn)) return turnMap.get(rawTurn);
+      return Math.max(1, Math.ceil(rawTurn / Math.max(2, wsPlayerCount)));
+    };
+
+    // 1. Update Game Log turn headers (React-safe via data-upkeep-turn-display)
+    for (const entry of parsedLogTurns) {
+      const playerTurn = resolvePlayerTurn(entry.rawTurn);
+      const formatted = formatReplacedTurnLabel(entry.numText, playerTurn);
+      if (formatted && entry.numEl.dataset.upkeepTurnDisplay !== formatted) {
+        entry.numEl.dataset.upkeepTurnDisplay = formatted;
+      }
+      const tip = `Player turn ${playerTurn} (Endstep total turn ${entry.rawTurn})`;
+      if (entry.numEl.title !== tip) {
+        entry.numEl.title = tip;
+      }
+    }
+
+    // 2. Update Top-Right Turn Chip (.wr-turn-chip / .wr-turn-meta)
+    const turnChip = document.querySelector('aside.wr-rail-right .wr-turn-chip');
+    if (!turnChip) return;
+
+    const metaEl = turnChip.querySelector('.wr-turn-meta') || turnChip;
+    const leafCandidates = Array.from(metaEl.querySelectorAll('*')).filter((el) => el.children.length === 0);
+    let targetEl = null;
+    let targetRawText = '';
+
+    for (const el of leafCandidates) {
+      const txt = (el.textContent || '').trim();
+      if (/\bturn\s*\d+\b/i.test(txt) || /^t\s*\d+$/i.test(txt)) {
+        targetEl = el;
+        targetRawText = txt;
+        break;
+      }
+    }
+
+    if (!targetEl) {
+      // Check direct text nodes inside .wr-turn-meta (handles both pure text and mixed text + Storm span)
+      let directText = '';
+      for (const node of metaEl.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          directText += node.textContent || '';
+        }
+      }
+      const trimmedDirect = directText.replace(/\s+/g, ' ').trim();
+      if (/\bturn\s*\d+\b/i.test(trimmedDirect) || /^t\s*\d+$/i.test(trimmedDirect)) {
+        targetEl = metaEl;
+        targetRawText = trimmedDirect;
+      }
+    }
+
+    if (targetEl && targetRawText) {
+      const rawTurn = extractRawTurnNumber(targetRawText);
+      if (rawTurn) {
+        const playerTurn = resolvePlayerTurn(rawTurn);
+        const formatted = formatReplacedTurnLabel(targetRawText, playerTurn);
+        if (targetEl.dataset.upkeepTurnDisplay !== formatted) {
+          targetEl.dataset.upkeepTurnDisplay = formatted;
+        }
+        const tip = `Player turn ${playerTurn} (Endstep total turn ${rawTurn})`;
+        if (targetEl.title !== tip) {
+          targetEl.title = tip;
+        }
+      }
+    }
+  }
+
   function enhanceDecisionTargetBar() {
     const surfaces = document.querySelectorAll('[data-zone="decision-surface"]');
     if (surfaces.length === 0) return;
@@ -2733,6 +3287,7 @@
     root.dataset.upkeepStackAnchor = active && config.anchorStackTopLeft ? 'true' : 'false';
     root.dataset.upkeepBfStyle = config.battlefieldStyle === 'gradient' ? 'gradient' : 'solid';
     root.dataset.upkeepBfTexture = config.battlefieldTexture !== false ? 'true' : 'false';
+    root.dataset.upkeepMtgoTurns = active && config.perPlayerTurnCounter !== false ? 'true' : 'false';
     root.style.setProperty('--upkeep-gy-width', `${config.graveyardWidth || 268}px`);
 
     if (active) {
@@ -2754,12 +3309,14 @@
     delete root.dataset.upkeepSpectate;
     delete root.dataset.upkeepPeekingGy;
     delete root.dataset.upkeepTurn;
+    delete root.dataset.upkeepMtgoTurns;
     delete root.dataset.upkeepColorblind;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
     delete root.dataset.upkeepCompactLeft;
     delete root.dataset.upkeepCompactRight;
     delete root.dataset.upkeepCompactH;
+    clearPerPlayerTurnDisplays();
     [
       '--upkeep-ds-height',
       '--upkeep-log-left',
@@ -2843,6 +3400,9 @@
     hideUpkeepTooltip();
     prevOppLife = null;
     prevSelfLife = null;
+    actionableCardIds.clear();
+    wsTurnHistory.clear();
+    wsPlayerCount = 2;
     gyState.opp = createGyBucket();
     gyState.self = createGyBucket();
     cardMetaCache.opp.clear();
@@ -2880,6 +3440,7 @@
 
     syncCompactDensity();
     syncActiveTurn();
+    syncPerPlayerTurnCounter();
     updatePlateLifeFeedback('opp-life', true);
     updatePlateLifeFeedback('me-life', false);
     syncTargetablePlayers();

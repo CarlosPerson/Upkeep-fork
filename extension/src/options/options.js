@@ -131,6 +131,21 @@
     { id: false, label: 'Flat (Off)' },
   ];
 
+  const GRAVEYARD_LAYOUT_OPTIONS = [
+    { id: 'stacked', label: 'Stacked (Compact)' },
+    { id: 'grid', label: '2-Column Grid' },
+  ];
+
+  const GRAVEYARD_GROUP_OPTIONS = [
+    { id: false, label: 'Exact Order' },
+    { id: true, label: 'Group Duplicates (×2)' },
+  ];
+
+  const TURN_COUNTER_OPTIONS = [
+    { id: true, label: 'Per-Player (MTGO)' },
+    { id: false, label: 'Total Turns (Endstep)' },
+  ];
+
   const COLOR_GROUPS = [
     {
       title: 'Battlefield (Turn-Aware)',
@@ -182,6 +197,9 @@
     colorblindMode: 'none',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
+    graveyardLayout: 'stacked',
+    graveyardGroupDuplicates: false,
+    perPlayerTurnCounter: true,
     colors: { ...COLOR_PRESETS.none },
     windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
     selectors: { ...DEFAULT_SELECTORS },
@@ -193,6 +211,9 @@
   const presetButtonRefs = new Map();
   const bfStyleButtonRefs = new Map();
   const bfTextureButtonRefs = new Map();
+  const gyLayoutButtonRefs = new Map();
+  const gyGroupButtonRefs = new Map();
+  const turnCounterButtonRefs = new Map();
   const wpEnabledButtonRefs = new Map();
   const wpScopeButtonRefs = new Map();
   let statusTimer = null;
@@ -422,6 +443,102 @@
     });
 
     syncBattlefieldTextureButtons();
+  }
+
+  function syncGraveyardLayoutButtons() {
+    gyLayoutButtonRefs.forEach((btn, id) => {
+      const active = (current.graveyardLayout === 'grid' ? 'grid' : 'stacked') === id;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderGraveyardLayoutBar() {
+    const bar = document.getElementById('gy-layout-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    gyLayoutButtonRefs.clear();
+
+    GRAVEYARD_LAYOUT_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.graveyardLayout = opt.id;
+        syncGraveyardLayoutButtons();
+        persist(`Docked graveyard layout set to ${opt.label}.`);
+      });
+      bar.appendChild(btn);
+      gyLayoutButtonRefs.set(opt.id, btn);
+    });
+
+    syncGraveyardLayoutButtons();
+  }
+
+  function syncGraveyardGroupButtons() {
+    gyGroupButtonRefs.forEach((btn, val) => {
+      const active = Boolean(current.graveyardGroupDuplicates) === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderGraveyardGroupBar() {
+    const bar = document.getElementById('gy-group-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    gyGroupButtonRefs.clear();
+
+    GRAVEYARD_GROUP_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.graveyardGroupDuplicates = opt.id;
+        syncGraveyardGroupButtons();
+        persist(opt.id ? 'Graveyard duplicates will be grouped.' : 'Graveyard exact order preserved.');
+      });
+      bar.appendChild(btn);
+      gyGroupButtonRefs.set(opt.id, btn);
+    });
+
+    syncGraveyardGroupButtons();
+  }
+
+  function syncTurnCounterButtons() {
+    turnCounterButtonRefs.forEach((btn, val) => {
+      const active = Boolean(current.perPlayerTurnCounter) === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderTurnCounterBar() {
+    const bar = document.getElementById('turn-counter-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    turnCounterButtonRefs.clear();
+
+    TURN_COUNTER_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.perPlayerTurnCounter = opt.id;
+        syncTurnCounterButtons();
+        persist(opt.id ? 'Per-player (MTGO) turn counter enabled.' : 'Standard Endstep turn counter restored.');
+      });
+      bar.appendChild(btn);
+      turnCounterButtonRefs.set(opt.id, btn);
+    });
+
+    syncTurnCounterButtons();
   }
 
   function renderColorGroups() {
@@ -953,6 +1070,9 @@
         colorblindMode: mode,
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
+        graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+        graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
+        perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
         colors: mergedColors,
         windowPersistence: mergeWindowPersistence(saved.windowPersistence),
         selectors: { ...DEFAULT_SELECTORS, ...(saved.selectors || {}) },
@@ -965,6 +1085,10 @@
     renderWpProfilesSelect();
     renderWpZonesTable();
     setupWindowPersistenceEvents();
+
+    renderGraveyardLayoutBar();
+    renderGraveyardGroupBar();
+    renderTurnCounterBar();
 
     renderPresets();
     renderBattlefieldStyles();

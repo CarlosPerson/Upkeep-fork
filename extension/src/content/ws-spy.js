@@ -760,18 +760,168 @@
     return null;
   }
 
+  function collectActionableCardIds(stateRoot, players) {
+    const gyIds = new Set();
+    if (Array.isArray(players)) {
+      for (const p of players) {
+        if (!Array.isArray(p.graveyard)) continue;
+        for (const c of p.graveyard) {
+          if (c && c.id !== undefined && c.id !== null) gyIds.add(String(c.id));
+        }
+      }
+    }
+    if (gyIds.size === 0) return [];
+
+    const actionable = new Set();
+
+    // 1. Check direct playability flags on raw graveyard cards inside stateRoot
+    if (stateRoot && Array.isArray(stateRoot.players)) {
+      for (const p of stateRoot.players) {
+        const gyRaw = p?.graveyard ?? p?.graveyardCards ?? p?.zones?.graveyard;
+        if (!Array.isArray(gyRaw)) continue;
+        for (const raw of gyRaw) {
+          if (!raw || typeof raw !== 'object') continue;
+          const id = raw.id != null ? String(raw.id) : raw.cardId != null ? String(raw.cardId) : '';
+          if (!id || !gyIds.has(id)) continue;
+          if (
+            raw.playable ||
+            raw.castable ||
+            raw.activatable ||
+            raw.canCast ||
+            raw.canActivate ||
+            raw.selectable ||
+            raw.validTarget ||
+            raw.highlighted ||
+            (Array.isArray(raw.legalActions) && raw.legalActions.length > 0) ||
+            (Array.isArray(raw.actions) && raw.actions.length > 0)
+          ) {
+            actionable.add(id);
+          }
+        }
+      }
+    }
+
+    // 2. Scan pendingAction (and any top-level legalActions / playableIds) for references to graveyard card IDs
+    const scanRoots = [];
+    if (stateRoot?.pendingAction) scanRoots.push(stateRoot.pendingAction);
+    if (stateRoot?.legalActions) scanRoots.push(stateRoot.legalActions);
+    if (stateRoot?.playableCards) scanRoots.push(stateRoot.playableCards);
+    if (stateRoot?.playableIds) scanRoots.push(stateRoot.playableIds);
+
+    const seen = new Set();
+    let visits = 0;
+    const stack = scanRoots.slice();
+    while (stack.length > 0 && visits < 600) {
+      const cur = stack.pop();
+      visits++;
+      if (cur === null || cur === undefined) continue;
+      if (typeof cur === 'string' || typeof cur === 'number') {
+        const s = String(cur);
+        if (gyIds.has(s)) actionable.add(s);
+        continue;
+      }
+      if (typeof cur !== 'object' || seen.has(cur)) continue;
+      seen.add(cur);
+      if (Array.isArray(cur)) {
+        for (let i = 0; i < cur.length; i++) stack.push(cur[i]);
+      } else {
+        for (const k of Object.keys(cur)) {
+          if (gyIds.has(k)) actionable.add(k);
+          stack.push(cur[k]);
+        }
+      }
+    }
+
+    return Array.from(actionable);
+  }
+
+  function extractTurnInfoFromState(root) {
+    if (!root || typeof root !== 'object') return null;
+    const s = isPlainObject(root.state) ? root.state : root;
+    const rawTurn =
+      s.turnNumber ??
+      s.turn ??
+      s.currentTurn ??
+      root.turnNumber ??
+      root.turn ??
+      null;
+    const turnNumber = Number(rawTurn);
+    if (!Number.isFinite(turnNumber) || turnNumber < 1) return null;
+
+    const playersArr = Array.isArray(s.players)
+      ? s.players
+      : Array.isArray(root.players)
+      ? root.players
+      : [];
+    const playerCount = playersArr.length >= 2 ? playersArr.length : 2;
+    const activePlayerIndex =
+      typeof s.activePlayerIndex === 'number'
+        ? s.activePlayerIndex
+        : typeof s.activePlayer === 'number'
+        ? s.activePlayer
+        : typeof root.activePlayerIndex === 'number'
+        ? root.activePlayerIndex
+        : typeof root.activePlayer === 'number'
+        ? root.activePlayer
+        : null;
+    const activePlayerId =
+      typeof s.activePlayerId === 'string'
+        ? s.activePlayerId
+        : typeof s.activePlayer === 'string'
+        ? s.activePlayer
+        : typeof root.activePlayerId === 'string'
+        ? root.activePlayerId
+        : '';
+
+    let activeOwner = '';
+    if (activePlayerIndex !== null && playersArr[activePlayerIndex]) {
+      const ap = playersArr[activePlayerIndex];
+      const isSelf = Boolean(
+        ap.isSelf ||
+          ap.isYou ||
+          ap.isMe ||
+          (viewerSeat !== null && (ap.seat === viewerSeat || activePlayerIndex === viewerSeat))
+      );
+      activeOwner = isSelf ? 'self' : `seat:${activePlayerIndex}:${ap.name || ap.id || ''}`;
+    } else if (activePlayerId) {
+      const idx = playersArr.findIndex((p) => p && (p.id === activePlayerId || p.name === activePlayerId));
+      if (idx !== -1) {
+        const ap = playersArr[idx];
+        const isSelf = Boolean(
+          ap.isSelf ||
+            ap.isYou ||
+            ap.isMe ||
+            (viewerSeat !== null && (ap.seat === viewerSeat || idx === viewerSeat))
+        );
+        activeOwner = isSelf ? 'self' : `seat:${idx}:${ap.name || ap.id || ''}`;
+      } else {
+        activeOwner = activePlayerId;
+      }
+    }
+
+    return {
+      turnNumber: Math.round(turnNumber),
+      playerCount,
+      activeOwner,
+    };
+  }
+
   let lastSignature = '';
 
-  function emitExtracted(extracted) {
+  function emitExtracted(extracted, stateRoot) {
     if (!extracted || !Array.isArray(extracted.players) || extracted.players.length === 0) return;
+    const actionableIds = collectActionableCardIds(stateRoot || trackedState, extracted.players);
+    const turnInfo = extractTurnInfoFromState(stateRoot || trackedState);
     const sig = JSON.stringify([
       extracted.players.map((p) => [
         p.name,
         p.isSelf,
-        p.graveyard.map((c) => [c.name, c.imageUrl, c.types.join(',')]),
+        p.graveyard.map((c) => [c.id || '', c.name, c.imageUrl, c.types.join(',')]),
         p.catalog.length,
       ]),
       extracted.stackCatalog?.length || 0,
+      actionableIds,
+      turnInfo,
     ]);
     if (sig === lastSignature) return;
     lastSignature = sig;
@@ -781,6 +931,8 @@
         kind: 'graveyards',
         players: extracted.players,
         stackCatalog: extracted.stackCatalog || [],
+        actionableIds,
+        turnInfo,
         ts: Date.now(),
       },
       ORIGIN
@@ -814,7 +966,7 @@
       if (parsed.type === 'GAME_STATE' && isPlainObject(parsed.payload)) {
         trackedState = parsed.payload;
         extractMatchContextFromPayload(trackedState);
-        emitExtracted(extractGraveyardsFromPayload(trackedState));
+        emitExtracted(extractGraveyardsFromPayload(trackedState), trackedState);
         return;
       }
 
@@ -822,7 +974,7 @@
         const patched = applyGameDelta(trackedState, parsed.payload);
         if (patched) {
           trackedState = patched;
-          emitExtracted(extractGraveyardsFromPayload(trackedState));
+          emitExtracted(extractGraveyardsFromPayload(trackedState), trackedState);
         }
         return;
       }
@@ -830,7 +982,7 @@
       extractMatchContextFromPayload(parsed);
       const extracted = extractGraveyardsFromPayload(parsed);
       if (extracted) {
-        emitExtracted(extracted);
+        emitExtracted(extracted, parsed);
       }
     } catch (_) {
       // Non-JSON or unrelated payload

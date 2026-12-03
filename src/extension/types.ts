@@ -25,6 +25,7 @@ export interface UpkeepShortcuts {
 
 export type ColorblindMode = 'none' | 'deuteranopia' | 'tritanopia' | 'high-contrast';
 export type BattlefieldStyle = 'solid' | 'gradient';
+export type GraveyardLayout = 'stacked' | 'grid';
 export type WindowAutoSwitchScope = 'manual' | 'format' | 'deck';
 export type WindowZoneId =
   | 'stack'
@@ -79,6 +80,9 @@ export interface UpkeepConfig {
   colorblindMode: ColorblindMode;
   battlefieldStyle: BattlefieldStyle;
   battlefieldTexture: boolean;
+  graveyardLayout: GraveyardLayout;
+  graveyardGroupDuplicates: boolean;
+  perPlayerTurnCounter: boolean;
   colors: UpkeepColors;
   windowPersistence: WindowPersistenceConfig;
   shortcuts: UpkeepShortcuts;

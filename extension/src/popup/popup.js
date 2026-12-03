@@ -127,6 +127,9 @@
     colorblindMode: 'none',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
+    graveyardLayout: 'stacked',
+    graveyardGroupDuplicates: false,
+    perPlayerTurnCounter: true,
     colors: { ...COLOR_PRESETS.none },
     windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
   };
@@ -584,6 +587,8 @@
       `stackAnchor=${Boolean(current.anchorStackTopLeft)}`,
       `persistWin=${Boolean(current.windowPersistence?.enabled)}`,
       `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}`,
+      `gy=${current.graveyardLayout === 'grid' ? 'grid' : 'stacked'}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}`,
+      `mtgoTurns=${Boolean(current.perPlayerTurnCounter)}`,
       `palette=${current.colorblindMode || 'none'}`,
     ];
     return {
@@ -940,6 +945,9 @@
         colorblindMode: mode,
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
+        graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+        graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
+        perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
         colors: mergedColors,
         windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       };
@@ -965,6 +973,17 @@
     bindCheck('toggle-hud', 'highContrastHud');
     bindCheck('toggle-zoom', 'enableHoverZoom');
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
+    bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
+    bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
+
+    const gyLayoutSelect = document.getElementById('select-gy-layout');
+    if (gyLayoutSelect) {
+      gyLayoutSelect.value = current.graveyardLayout === 'grid' ? 'grid' : 'stacked';
+      gyLayoutSelect.addEventListener('change', () => {
+        current.graveyardLayout = gyLayoutSelect.value === 'grid' ? 'grid' : 'stacked';
+        save();
+      });
+    }
 
     const persistWinEl = document.getElementById('toggle-persist-windows');
     const profileSelect = document.getElementById('select-layout-profile');

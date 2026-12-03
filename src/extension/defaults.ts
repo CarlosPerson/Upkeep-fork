@@ -211,6 +211,9 @@ export const DEFAULT_UPKEEP_CONFIG: UpkeepConfig = {
   colorblindMode: 'none',
   battlefieldStyle: 'solid',
   battlefieldTexture: true,
+  graveyardLayout: 'stacked',
+  graveyardGroupDuplicates: false,
+  perPlayerTurnCounter: true,
   colors: { ...COLOR_PRESETS.none },
   windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
   shortcuts: {

@@ -14,6 +14,7 @@ import type {
   BattlefieldStyle,
   ColorblindMode,
   DomSelectorConfig,
+  GraveyardLayout,
   UpkeepColors,
   UpkeepConfig,
   WindowAutoSwitchScope,
@@ -457,6 +458,35 @@ export function ConfigView({ config, onChange }: ConfigViewProps) {
                     onChange={(e) => updateWindowPersistence({ enabled: e.target.checked })}
                     className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
                   />
+                </label>
+                <label className="flex items-center justify-between gap-3 cursor-pointer text-[#E4E8F0]">
+                  <span>Group duplicate cards in GY</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.graveyardGroupDuplicates)}
+                    onChange={(e) => updateField('graveyardGroupDuplicates', e.target.checked)}
+                    className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 cursor-pointer text-[#E4E8F0]">
+                  <span>Per-player turn counter (MTGO)</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.perPlayerTurnCounter)}
+                    onChange={(e) => updateField('perPlayerTurnCounter', e.target.checked)}
+                    className="w-3.5 h-3.5 accent-[#C9A45C] cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-[11.5px] text-[#E4E8F0]">
+                  <span>Graveyard</span>
+                  <select
+                    value={config.graveyardLayout}
+                    onChange={(e) => updateField('graveyardLayout', e.target.value as GraveyardLayout)}
+                    className="w-[172px] px-2 py-1 rounded-none bg-[#141A26] border border-[rgba(244,246,250,0.16)] text-[11px] font-semibold text-[#F4F6FA] focus:outline-none focus:border-[#C9A45C]"
+                  >
+                    <option value="stacked">Stacked (compact)</option>
+                    <option value="grid">2-Column Grid</option>
+                  </select>
                 </label>
                 <label
                   className={`flex items-center justify-between gap-2 text-[11.5px] text-[#E4E8F0] ${

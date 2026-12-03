@@ -99,6 +99,14 @@
             <span>Persist pop-out window layouts</span>
             <input type="checkbox" id="toggle-persist-windows" />
           </label>
+          <label class="row" title="Unchecked preserves exact graveyard order (top to bottom) for Legacy/Vintage/Commander">
+            <span>Group duplicate cards in GY</span>
+            <input type="checkbox" id="toggle-gy-group" />
+          </label>
+          <label class="row" title="Show MTGO-style per-player turn numbers (Turn 1 for both players, then Turn 2...)">
+            <span>Per-player turn counter (MTGO)</span>
+            <input type="checkbox" id="toggle-mtgo-turns" />
+          </label>
         </div>
 
         <div class="settings-col settings-col--right">
@@ -114,6 +122,13 @@
           <label class="row">
             <span>Subtle battlefield texture</span>
             <input type="checkbox" id="toggle-bf-texture" />
+          </label>
+          <label class="select-row" for="select-gy-layout">
+            <span>Graveyard</span>
+            <select id="select-gy-layout" class="select-input">
+              <option value="stacked">Stacked (compact)</option>
+              <option value="grid">2-Column Grid</option>
+            </select>
           </label>
           <label class="select-row" for="select-layout-profile" id="layout-profile-row">
             <span>Layout profile</span>

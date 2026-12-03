@@ -1247,6 +1247,18 @@ html[data-upkeep-active="true"] [data-reveal-tracker-panel] > div:first-child {
   font-family: var(--upkeep-font-sans) !important;
 }
 
+/* Floating overlays (The Stack, native zone pop-outs, Reveal Tracker) always layer cleanly ABOVE
+ * the docked Game Log (z-20) and floating Graveyards dock (z-36), while remaining strictly below
+ * Endstep's native dialog scrim (--es-z-dlg-scrim: 39 in-game, 191 in Sideboarding). */
+html[data-upkeep-active="true"] [data-upkeep-panel="stack"],
+html[data-upkeep-active="true"] [data-stack-panel],
+html[data-upkeep-active="true"] [data-zone="stack-display"],
+html[data-upkeep-active="true"] [data-zone^="zone-popout-"],
+html[data-upkeep-active="true"] [data-reveal-tracker-panel],
+html[data-upkeep-active="true"] [data-zone="reveal-tracker-display"] {
+  z-index: 37 !important;
+}
+
 /* Default position of The Stack: top-left corner of the battlefield until user drags it */
 html[data-upkeep-active="true"][data-upkeep-stack-anchor="true"] [data-upkeep-panel="stack"]:not([data-upkeep-user-moved="true"]) {
   position: fixed !important;
@@ -1261,9 +1273,10 @@ html[data-upkeep-active="true"][data-upkeep-stack-anchor="true"] [data-upkeep-pa
  * 5. GAME LOG DOCKED IN LEFT RAIL EMPTY SPACE (ZERO BATTLEFIELD SHRINKAGE)
  * ============================================================================ */
 
-/* All Upkeep chrome (midline bar z-32, docked log z-35, floating GY z-36, expanded left-rail decision z-38)
- * stays strictly below Endstep's native dialog scrim (--es-z-dlg-scrim: 39 in-game, 191 in kitAboveGame/Sideboarding),
- * so we NEVER override [role="dialog"] z-index and Endstep's dialogs always sit cleanly above their own scrim. */
+/* All Upkeep chrome (docked log z-20, midline bar z-32, notices z-34, floating GY z-36,
+ * floating Stack/popouts z-37, expanded left-rail decision z-38) stays strictly below
+ * Endstep's native dialog scrim (--es-z-dlg-scrim: 39 in-game, 191 in kitAboveGame/Sideboarding),
+ * so floating Stack always sits above docked Game Log and modals always sit above everything. */
 
 html[data-upkeep-active="true"] [data-gamelog-panel] {
   background: var(--upkeep-bg-surface) !important;
@@ -1271,6 +1284,7 @@ html[data-upkeep-active="true"] [data-gamelog-panel] {
   border-radius: 0 !important;
   color: var(--upkeep-text-primary) !important;
   font-family: var(--upkeep-font-sans) !important;
+  overflow: visible !important;
 }
 
 html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] {
@@ -1286,7 +1300,7 @@ html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-pa
   max-height: none !important;
   margin: 0 !important;
   transform: none !important;
-  z-index: 35 !important;
+  z-index: 20 !important;
   box-shadow: none !important;
   animation: none !important;
   transition: none !important;
@@ -1303,6 +1317,8 @@ html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] {
   gap: 4px !important;
   flex-wrap: nowrap !important;
   border-radius: 0 !important;
+  overflow: visible !important;
+  position: relative !important;
 }
 
 /* Hide floating drag grip while docked in left rail to reclaim space for the title */
@@ -1317,9 +1333,13 @@ html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-pa
   align-items: center !important;
   gap: 2px !important;
   flex-shrink: 0 !important;
+  overflow: visible !important;
 }
 
-html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] button {
+/* Size ONLY the icon trigger buttons in the titlebar — NEVER buttons inside the "..." options dropdown menu! */
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] > button:not([role="menuitem"]):not([role="menuitemcheckbox"]):not([role="menuitemradio"]),
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child > button:not([role="menuitem"]):not([role="menuitemcheckbox"]):not([role="menuitemradio"]),
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child > div:not([role="menu"]) > button:first-child:not([role="menuitem"]):not([role="menuitemcheckbox"]):not([role="menuitemradio"]) {
   width: 21px !important;
   height: 21px !important;
   min-width: 21px !important;
@@ -1327,6 +1347,64 @@ html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-pa
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+}
+
+/* Guarantee the Game Log "..." options dropdown menu always stays crisp, readable & properly sized */
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [role="menu"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="menu" i]:not(button),
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="popover" i]:not(button),
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="dropdown" i]:not(button) {
+  min-width: 172px !important;
+  width: max-content !important;
+  max-width: 248px !important;
+  padding: 4px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 2px !important;
+  background: var(--upkeep-bg-surface) !important;
+  border: 1px solid var(--upkeep-gold-soft) !important;
+  border-radius: 0 !important;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72) !important;
+  z-index: 45 !important;
+}
+
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"] button,
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"] [role="menuitem"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"] [role="menuitemcheckbox"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"] [role="menuitemradio"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [role="menu"] button,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="menu" i]:not(button) button,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="popover" i]:not(button) button,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="dropdown" i]:not(button) button,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [role="menuitem"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [role="menuitemcheckbox"],
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [role="menuitemradio"] {
+  width: 100% !important;
+  height: auto !important;
+  min-width: 0 !important;
+  min-height: 28px !important;
+  padding: 6px 10px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  font-size: 12px !important;
+  line-height: 1.35 !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  color: var(--upkeep-text-primary) !important;
+  background: transparent !important;
+}
+
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"] button:hover,
+html[data-upkeep-active="true"] [data-gamelog-panel] [role="menu"] [role="menuitem"]:hover,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="menu" i]:not(button) button:hover,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="popover" i]:not(button) button:hover,
+html[data-upkeep-active="true"] [data-gamelog-panel] [data-gamelog-titlebar] [class*="dropdown" i]:not(button) button:hover {
+  background: var(--upkeep-bg-hover) !important;
+  color: #ffffff !important;
 }
 
 html[data-upkeep-active="true"] [data-gamelog-panel] .gl-title {
@@ -1346,6 +1424,21 @@ html[data-upkeep-active="true"] [data-gamelog-panel] .gl-turn {
   color: var(--upkeep-gold) !important;
   z-index: 2 !important;
   backdrop-filter: none !important;
+}
+
+/* React-safe MTGO Per-Player Turn Counter display in Game Log headers (#13) */
+html[data-upkeep-active="true"][data-upkeep-mtgo-turns="true"] [data-gamelog-panel] .gl-turn-num[data-upkeep-turn-display] {
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-mtgo-turns="true"] [data-gamelog-panel] .gl-turn-num[data-upkeep-turn-display]::before {
+  content: attr(data-upkeep-turn-display);
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.04em !important;
+  color: inherit !important;
 }
 
 html[data-upkeep-active="true"] [data-gamelog-panel] .gl-row {
@@ -1690,6 +1783,12 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(140, 190, 245, 0.35);
 }
 
+.upkeep-gy-icon-btn[data-active="true"] {
+  border-color: var(--upkeep-gold-soft);
+  background: rgba(201, 164, 92, 0.16);
+  color: var(--upkeep-gold);
+}
+
 .upkeep-gy-list {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -1701,6 +1800,57 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
   gap: 6px;
   scrollbar-width: thin;
   scrollbar-color: rgba(244, 246, 250, 0.16) transparent;
+}
+
+/* Compact Stacked Cascade layout (#11): full-width overlapping card headers + art sliver */
+.upkeep-gy-list[data-layout="stacked"] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 5px 6px 6px;
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  aspect-ratio: auto;
+  flex-shrink: 0;
+  border-bottom: none;
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row + .upkeep-gy-row {
+  border-top: 1px solid rgba(244, 246, 250, 0.24);
+  box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.52);
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row:last-child {
+  height: auto;
+  min-height: 84px;
+  aspect-ratio: 63 / 88;
+  border-bottom: 1px solid rgba(244, 246, 250, 0.18);
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row:hover,
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row:focus-visible {
+  transform: none;
+  z-index: 3;
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-thumb {
+  width: 100%;
+  height: auto;
+  min-height: 100%;
+  aspect-ratio: 63 / 88;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-card-fallback {
+  padding: 4px 8px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 11px;
 }
 
 .upkeep-gy-list::-webkit-scrollbar {
@@ -1738,6 +1888,37 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
   border-color: var(--upkeep-gold);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(201, 164, 92, 0.35);
   outline: none;
+}
+
+/* Castable / Activatable / Targetable graveyard card highlight (#10) */
+.upkeep-gy-row[data-actionable="true"] {
+  border-color: #f5d076 !important;
+  box-shadow: inset 0 0 0 2px rgba(245, 208, 118, 0.85), 0 0 10px rgba(245, 208, 118, 0.35) !important;
+  z-index: 2;
+}
+
+.upkeep-gy-row[data-actionable="true"]:hover {
+  border-color: #ffe8a3 !important;
+  box-shadow: inset 0 0 0 2px #ffe8a3, 0 0 14px rgba(255, 232, 163, 0.5) !important;
+}
+
+.upkeep-gy-card-playable {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  padding: 1px 4px;
+  border-radius: 0;
+  background: rgba(11, 14, 20, 0.92);
+  border: 1px solid #f5d076;
+  color: #f5d076;
+  font-family: var(--upkeep-font-sans);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
 }
 
 .upkeep-gy-thumb {
@@ -1788,6 +1969,28 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
   color: var(--upkeep-gold);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
   pointer-events: none;
+}
+
+.upkeep-gy-card-order {
+  position: absolute;
+  bottom: 3px;
+  right: 4px;
+  padding: 0 4px;
+  border-radius: 0;
+  background: rgba(11, 14, 20, 0.84);
+  border: 1px solid rgba(244, 246, 250, 0.2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--upkeep-text-secondary);
+  pointer-events: none;
+}
+
+.upkeep-gy-list[data-layout="stacked"] .upkeep-gy-card-order {
+  bottom: auto;
+  top: 4px;
+  right: 4px;
 }
 
 .upkeep-gy-empty {
@@ -1963,6 +2166,26 @@ html[data-upkeep-active="true"][data-upkeep-timeline="true"] aside.wr-rail-right
   font-weight: 600 !important;
   font-variant-numeric: tabular-nums !important;
   color: var(--upkeep-text-primary) !important;
+}
+
+/* React-safe MTGO Per-Player Turn Counter display in Top-Right Turn Chip (#13) */
+html[data-upkeep-active="true"][data-upkeep-mtgo-turns="true"] aside.wr-rail-right .wr-turn-chip [data-upkeep-turn-display] {
+  font-size: 0 !important;
+  line-height: 0 !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-mtgo-turns="true"] aside.wr-rail-right .wr-turn-chip [data-upkeep-turn-display]::before {
+  content: attr(data-upkeep-turn-display);
+  font-size: 11px !important;
+  line-height: 1.2 !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--upkeep-text-primary) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-mtgo-turns="true"] aside.wr-rail-right .wr-turn-chip [data-upkeep-turn-display] > * {
+  font-size: 11px !important;
+  line-height: 1.2 !important;
 }
 
 html[data-upkeep-active="true"][data-upkeep-timeline="true"] aside.wr-rail-right .wr-turn-sep {
@@ -2499,13 +2722,17 @@ html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-p
   gap: 1px !important;
 }
 
-html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] button {
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > button:not([role="menuitem"]):not([role="menuitemcheckbox"]):not([role="menuitemradio"]),
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child > button:not([role="menuitem"]):not([role="menuitemcheckbox"]):not([role="menuitemradio"]),
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child > div:not([role="menu"]) > button:first-child:not([role="menuitem"]):not([role="menuitemcheckbox"]):not([role="menuitemradio"]) {
   width: 19px !important;
   height: 19px !important;
   min-width: 19px !important;
 }
 
-html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] button svg {
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > button svg,
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child > button svg,
+html[data-upkeep-active="true"][data-upkeep-compact-left="true"] [data-gamelog-panel] [data-gamelog-titlebar] > div:last-child > div:not([role="menu"]) > button:first-child svg {
   width: 12px !important;
   height: 12px !important;
 }
@@ -2605,6 +2832,21 @@ html[data-upkeep-active="true"][data-upkeep-compact-right="true"] .upkeep-gy-typ
 html[data-upkeep-active="true"][data-upkeep-compact-right="true"] .upkeep-gy-list {
   padding: 4px;
   gap: 4px;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-right="true"] .upkeep-gy-list[data-layout="stacked"] {
+  gap: 0;
+  padding: 4px;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-right="true"] .upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row {
+  height: 36px;
+  min-height: 36px;
+}
+
+html[data-upkeep-active="true"][data-upkeep-compact-right="true"] .upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row:last-child {
+  height: auto;
+  min-height: 76px;
 }
 
 /* ============================================================================
