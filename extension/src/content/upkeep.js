@@ -159,6 +159,7 @@
     battlefieldTexture: true,
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
     graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
+    priorityHighlight: 'panel', // 'frame' | 'panel' | 'board' | 'panel-board' | 'off': cue while you have priority / a pending decision
     perPlayerTurnCounter: true, // MTGO-style per-player turn count (P1 T1, P2 T1, P1 T2...)
     colors: { ...COLOR_PRESETS.none },
     logsWidth: 278,
@@ -610,6 +611,9 @@
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
       graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
       perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
+      priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'off'].includes(saved.priorityHighlight)
+        ? saved.priorityHighlight
+        : 'panel',
       colors: mergedColors,
       windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       shortcuts: { ...DEFAULT_CONFIG.shortcuts, ...(saved.shortcuts || {}) },
@@ -1262,11 +1266,11 @@
     }
   }
 
+  const SIDEBOARD_SELECTOR = '[data-testid="sideboard-view"], [data-testid="sideboard-loading"], .es-sb';
+
   function isBlockingModalOpen() {
     return Boolean(
-      document.querySelector(
-        '[data-testid="sideboard-view"], [data-testid="sideboard-loading"], .es-sb, .es-dlg-scrim, [role="dialog"][aria-modal="true"]'
-      )
+      document.querySelector(`${SIDEBOARD_SELECTOR}, .es-dlg-scrim, [role="dialog"][aria-modal="true"]`)
     );
   }
 
@@ -2742,6 +2746,53 @@
     if (msgEl) msgEl.dataset.upkeepWaitingMsg = 'true';
   }
 
+  function isElementShown(el) {
+    return Boolean(el && el.getClientRects().length > 0);
+  }
+
+  // True when the local player has priority or must answer a decision.
+  function hasPendingSelfAction() {
+    // Between games (sideboarding) nothing on the board is actionable.
+    if (document.querySelector(SIDEBOARD_SELECTOR)) return false;
+    const surfaces = document.querySelectorAll(
+      '[data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"])'
+    );
+    for (const el of surfaces) {
+      if (isElementShown(el)) return true;
+    }
+    if (isElementShown(document.querySelector('[data-upkeep-waiting-self="true"]'))) return true;
+    const { bottomPlate } = getRailPlates();
+    return bottomPlate?.getAttribute('data-deciding') === 'true';
+  }
+
+  // Pure attribute toggles on <html>: every highlight is CSS (pseudo-elements on <html> or styles
+  // on existing nodes), so no DOM nodes are added and the MutationObserver is never re-triggered.
+  function syncPriorityHighlight() {
+    const root = document.documentElement;
+    const mode = config.priorityHighlight;
+    if (root.dataset.upkeepPriorityHl !== mode) root.dataset.upkeepPriorityHl = mode;
+    const on = mode !== 'off' && hasPendingSelfAction();
+    const next = on ? 'true' : 'false';
+    if (root.dataset.upkeepMyAction !== next) root.dataset.upkeepMyAction = next;
+
+    // The battlefield vignette is a fixed layer on <html> sized to the main column, so the
+    // board's own positioning is never touched.
+    if (on && (mode === 'board' || mode === 'panel-board')) {
+      const rect = document.querySelector('.wr-main-col')?.getBoundingClientRect();
+      if (rect) {
+        const vars = {
+          '--upkeep-board-left': `${Math.round(rect.left)}px`,
+          '--upkeep-board-top': `${Math.round(rect.top)}px`,
+          '--upkeep-board-width': `${Math.round(rect.width)}px`,
+          '--upkeep-board-height': `${Math.round(rect.height)}px`,
+        };
+        for (const [k, v] of Object.entries(vars)) {
+          if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v);
+        }
+      }
+    }
+  }
+
   function syncLogDockGeometry() {
     const root = document.documentElement;
     if (!config.enabled || !isGameRoute()) {
@@ -3377,6 +3428,8 @@
     delete root.dataset.upkeepPeekingGy;
     delete root.dataset.upkeepTurn;
     delete root.dataset.upkeepMtgoTurns;
+    delete root.dataset.upkeepMyAction;
+    delete root.dataset.upkeepPriorityHl;
     delete root.dataset.upkeepColorblind;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
@@ -3515,6 +3568,7 @@
     passiveScanOpenDialogs();
     enhanceAutoPassBar();
     enhanceWaitingCard();
+    syncPriorityHighlight();
     enhanceDecisionTargetBar();
     syncLogDockGeometry();
     syncStackPanel();
