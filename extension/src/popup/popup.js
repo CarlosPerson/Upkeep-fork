@@ -130,6 +130,7 @@
     graveyardLayout: 'stacked',
     graveyardGroupDuplicates: false,
     perPlayerTurnCounter: true,
+    priorityHighlight: 'panel',
     colors: { ...COLOR_PRESETS.none },
     windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
   };
@@ -948,6 +949,9 @@
         graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
+        priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'].includes(saved.priorityHighlight)
+          ? saved.priorityHighlight
+          : 'panel',
         colors: mergedColors,
         windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       };
@@ -975,6 +979,15 @@
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
     bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
     bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
+
+    const priorityHlSelect = document.getElementById('select-priority-highlight');
+    if (priorityHlSelect) {
+      priorityHlSelect.value = current.priorityHighlight;
+      priorityHlSelect.addEventListener('change', () => {
+        current.priorityHighlight = priorityHlSelect.value;
+        save();
+      });
+    }
 
     const gyLayoutSelect = document.getElementById('select-gy-layout');
     if (gyLayoutSelect) {

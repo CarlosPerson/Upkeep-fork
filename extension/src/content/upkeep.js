@@ -159,6 +159,9 @@
     battlefieldTexture: true,
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
     graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
+    // Cue while you have priority / a pending decision: 'frame' | 'panel' | 'board' | 'panel-board' | 'off',
+    // or 'half' / 'half-panel': highlight the battlefield half of whoever has priority (+ your decision panel).
+    priorityHighlight: 'panel',
     perPlayerTurnCounter: true, // MTGO-style per-player turn count (P1 T1, P2 T1, P1 T2...)
     colors: { ...COLOR_PRESETS.none },
     logsWidth: 278,
@@ -611,6 +614,9 @@
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
       graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
       perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
+      priorityHighlight: PRIORITY_HIGHLIGHT_MODES.includes(saved.priorityHighlight)
+        ? saved.priorityHighlight
+        : 'panel',
       colors: mergedColors,
       windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       shortcuts: { ...DEFAULT_CONFIG.shortcuts, ...(saved.shortcuts || {}) },
@@ -1267,11 +1273,13 @@
     }
   }
 
+  const PRIORITY_HIGHLIGHT_MODES = ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'];
+
+  const SIDEBOARD_SELECTOR = '[data-testid="sideboard-view"], [data-testid="sideboard-loading"], .es-sb';
+
   function isBlockingModalOpen() {
     return Boolean(
-      document.querySelector(
-        '[data-testid="sideboard-view"], [data-testid="sideboard-loading"], .es-sb, .es-dlg-scrim, [role="dialog"][aria-modal="true"]'
-      )
+      document.querySelector(`${SIDEBOARD_SELECTOR}, .es-dlg-scrim, [role="dialog"][aria-modal="true"]`)
     );
   }
 
@@ -2830,6 +2838,73 @@
     if (msgEl) msgEl.dataset.upkeepWaitingMsg = 'true';
   }
 
+  function isElementShown(el) {
+    return Boolean(el && el.getClientRects().length > 0);
+  }
+
+  // True when the local player has priority or must answer a decision.
+  function hasPendingSelfAction() {
+    // Between games (sideboarding) nothing on the board is actionable.
+    if (document.querySelector(SIDEBOARD_SELECTOR)) return false;
+    const surfaces = document.querySelectorAll(
+      '[data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"])'
+    );
+    for (const el of surfaces) {
+      if (isElementShown(el)) return true;
+    }
+    if (isElementShown(document.querySelector('[data-upkeep-waiting-self="true"]'))) return true;
+    const { bottomPlate } = getRailPlates();
+    return bottomPlate?.getAttribute('data-deciding') === 'true';
+  }
+
+  // True when the opponent is the one deciding (their plate, or a "Waiting" card not aimed at you).
+  function hasPendingOppAction() {
+    if (document.querySelector(SIDEBOARD_SELECTOR)) return false;
+    const { topPlate } = getRailPlates();
+    if (topPlate?.getAttribute('data-deciding') === 'true') return true;
+    return isElementShown(document.querySelector('[data-upkeep-waiting="true"]:not([data-upkeep-waiting-self="true"])'));
+  }
+
+  // Pure attribute toggles on <html>: every highlight is CSS (pseudo-elements on <html> or styles
+  // on existing nodes), so no DOM nodes are added and the MutationObserver is never re-triggered.
+  function syncPriorityHighlight() {
+    const root = document.documentElement;
+    const mode = config.priorityHighlight;
+    if (root.dataset.upkeepPriorityHl !== mode) root.dataset.upkeepPriorityHl = mode;
+    const on = mode !== 'off' && hasPendingSelfAction();
+    const next = on ? 'true' : 'false';
+    if (root.dataset.upkeepMyAction !== next) root.dataset.upkeepMyAction = next;
+
+    // The battlefield vignette is a fixed layer on <html> sized to its target (the main column, or
+    // the half of whoever has priority), so the board's own positioning is never touched.
+    const halfMode = mode === 'half' || mode === 'half-panel';
+    const owner = on ? 'me' : halfMode && hasPendingOppAction() ? 'opp' : '';
+    let target = null;
+    if (owner && halfMode) {
+      const half = `[data-half="${owner === 'me' ? 'self' : 'opp'}"]`;
+      target = document.querySelector(`.wr-main-col ${half}`) || document.querySelector(half);
+    } else if (on && (mode === 'board' || mode === 'panel-board')) {
+      target = document.querySelector('.wr-main-col');
+    }
+    const vignette = target ? owner : '';
+    if ((root.dataset.upkeepVignette || '') !== vignette) {
+      if (vignette) root.dataset.upkeepVignette = vignette;
+      else delete root.dataset.upkeepVignette;
+    }
+    if (target) {
+      const rect = target.getBoundingClientRect();
+      const vars = {
+        '--upkeep-board-left': `${Math.round(rect.left)}px`,
+        '--upkeep-board-top': `${Math.round(rect.top)}px`,
+        '--upkeep-board-width': `${Math.round(rect.width)}px`,
+        '--upkeep-board-height': `${Math.round(rect.height)}px`,
+      };
+      for (const [k, v] of Object.entries(vars)) {
+        if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v);
+      }
+    }
+  }
+
   function syncLogDockGeometry() {
     const root = document.documentElement;
     if (!config.enabled || !isGameRoute()) {
@@ -3465,6 +3540,9 @@
     delete root.dataset.upkeepPeekingGy;
     delete root.dataset.upkeepTurn;
     delete root.dataset.upkeepMtgoTurns;
+    delete root.dataset.upkeepMyAction;
+    delete root.dataset.upkeepPriorityHl;
+    delete root.dataset.upkeepVignette;
     delete root.dataset.upkeepColorblind;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
@@ -3604,6 +3682,7 @@
     passiveScanOpenDialogs();
     enhanceAutoPassBar();
     enhanceWaitingCard();
+    syncPriorityHighlight();
     enhanceDecisionTargetBar();
     syncLogDockGeometry();
     syncStackPanel();

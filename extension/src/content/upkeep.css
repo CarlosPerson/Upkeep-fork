@@ -2931,3 +2931,63 @@ html[data-upkeep-peeking-gy="true"] [data-state="open"][aria-hidden="true"] {
   transition: none !important;
   animation: none !important;
 }
+
+/* "Your call" highlight while the local player has priority / a pending decision.
+   Mode: html[data-upkeep-priority-hl]. Static on purpose (no animation, no large
+   brightness swings). Colour/width: --upkeep-priority-frame-*. */
+html[data-upkeep-active="true"] {
+  --upkeep-priority-frame-color: #ffc83d;
+  --upkeep-priority-frame-width: 5px;
+  /* Above the board (Endstep tiles use z 10-20) but below floating windows (z 40-50), menus,
+     dialogs and card previews (z 9998-9999) and Upkeep's card zoom (z 9500). */
+  --upkeep-priority-layer-z: 39;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-hl="frame"][data-upkeep-my-action="true"]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  border: var(--upkeep-priority-frame-width) solid var(--upkeep-priority-frame-color);
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--upkeep-priority-frame-color) 45%, transparent);
+  pointer-events: none;
+  z-index: var(--upkeep-priority-layer-z);
+}
+
+/* Left panel: inner outline + soft glow on the docked decision box only (not the log or the
+   waiting card). Drawn inside the box (negative offset / inset shadow) because the rail clips overflow. */
+html[data-upkeep-active="true"][data-upkeep-priority-hl="panel"][data-upkeep-my-action="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"]),
+html[data-upkeep-active="true"][data-upkeep-priority-hl="panel-board"][data-upkeep-my-action="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"]),
+html[data-upkeep-active="true"][data-upkeep-priority-hl="half-panel"][data-upkeep-my-action="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"]) {
+  outline: 2px solid var(--upkeep-priority-frame-color) !important;
+  outline-offset: -2px !important;
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--upkeep-priority-frame-color) 35%, transparent) !important;
+}
+
+/* The body has an opaque background, so the glow is repeated on it to stay visible. */
+html[data-upkeep-active="true"][data-upkeep-priority-hl="panel"][data-upkeep-my-action="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"]) .wr-ds-body,
+html[data-upkeep-active="true"][data-upkeep-priority-hl="panel-board"][data-upkeep-my-action="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"]) .wr-ds-body,
+html[data-upkeep-active="true"][data-upkeep-priority-hl="half-panel"][data-upkeep-my-action="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"]) .wr-ds-body {
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--upkeep-priority-frame-color) 22%, transparent) !important;
+}
+
+/* Battlefield: inset vignette on a fixed layer matching its target (geometry set from JS):
+   the main column (board modes) or the half of whoever has priority (half modes, data-upkeep-vignette
+   = me | opp). The opponent's side uses their phase-stop colour so the two sides read apart. */
+html[data-upkeep-active="true"][data-upkeep-vignette]::before {
+  --upkeep-vignette-color: var(--upkeep-priority-frame-color);
+  content: '';
+  position: fixed;
+  left: var(--upkeep-board-left, 0);
+  top: var(--upkeep-board-top, 0);
+  width: var(--upkeep-board-width, 100vw);
+  height: var(--upkeep-board-height, 100vh);
+  box-shadow:
+    inset 0 0 0 2px color-mix(in srgb, var(--upkeep-vignette-color) 70%, transparent),
+    inset 0 0 60px color-mix(in srgb, var(--upkeep-vignette-color) 40%, transparent);
+  pointer-events: none;
+  z-index: var(--upkeep-priority-layer-z);
+}
+
+html[data-upkeep-active="true"][data-upkeep-vignette="opp"]::before {
+  --upkeep-vignette-color: var(--upkeep-phase-stop-opp, #6ea8f0);
+}

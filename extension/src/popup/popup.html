@@ -107,6 +107,18 @@
             <span>Per-player turn counter (MTGO)</span>
             <input type="checkbox" id="toggle-mtgo-turns" />
           </label>
+          <label class="select-row" for="select-priority-highlight" title="How to signal that you have priority or a pending decision">
+            <span>Your-call highlight</span>
+            <select id="select-priority-highlight" class="select-input">
+              <option value="frame">Screen frame</option>
+              <option value="panel">Left panel</option>
+              <option value="board">Battlefield</option>
+              <option value="panel-board">Panel + battlefield</option>
+              <option value="half">Priority side (alternating)</option>
+              <option value="half-panel">Priority side + panel</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
         </div>
 
         <div class="settings-col settings-col--right">
