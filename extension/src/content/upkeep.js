@@ -2969,65 +2969,164 @@
       return;
     }
 
-    // Clamp auto-pass height tightly (28..64px) so a transient unstyled frame never collapses the log height
-    if (autoPassRect && autoPassRect.height >= 24 && autoPassRect.height <= 90) {
-      cachedAutoPassHeight = Math.min(64, Math.max(28, Math.round(autoPassRect.height)));
+    // Preserve a reasonable fallback height for auto-pass while never under-measuring wrapped bars
+    if (autoPassRect && autoPassRect.height >= 24 && autoPassRect.height <= 140) {
+      cachedAutoPassHeight = Math.min(140, Math.max(28, Math.round(autoPassRect.height)));
     }
 
-    const topY = Math.round(oppRect.bottom + 6);
-    const hasPendingControls = Boolean(pendingGroup && pendingRect && pendingRect.height > 20);
-    const pendingBottomY = hasPendingControls
-      ? Math.round(pendingRect.bottom)
-      : Math.round(selfRect && selfRect.height > 0 ? selfRect.top - 6 : railRect.bottom - 8);
+    const LOG_TOP_GAP = 6;
+    const LOG_DECISION_GAP = 6;
+    const PENDING_PAD_BOTTOM = 6;
+    const STACK_ITEM_GAP = 6;
 
-    const autoPassReserved = hasPendingControls && autoPassEl ? cachedAutoPassHeight : 0;
-    const stackOverhead = hasPendingControls ? (autoPassEl ? 18 : 12) : 6;
-    const usableForLogAndDecision = Math.max(140, pendingBottomY - topY - autoPassReserved - stackOverhead);
+    const topY = Math.round(oppRect.bottom + LOG_TOP_GAP);
+    const hasPendingControls = Boolean(pendingGroup && pendingRect && pendingRect.height > 20);
+
+    // Clamp the bottom boundary to selfPlate.top (or rail bottom) so an oversized frame can never
+    // trigger a runaway height feedback loop.
+    const hardBottomY = Math.round(
+      selfRect && selfRect.height > 0 ? selfRect.top : railRect.bottom - 2
+    );
+    const pendingBottomY = hasPendingControls
+      ? Math.min(Math.round(pendingRect.bottom), hardBottomY)
+      : Math.round(selfRect && selfRect.height > 0 ? selfRect.top - 6 : railRect.bottom - 8);
+    const pendingSlotTopY = hasPendingControls
+      ? Math.max(topY, Math.round(pendingRect.top))
+      : topY;
+
+    // Live Endstep renders active left-rail decisions with role="dialog" — never exclude [role="dialog"] here!
+    const activeSurface =
+      leftRail.querySelector('[aria-label="Pending actions"] [data-zone="decision-surface"]:not([role="status"])') ||
+      leftRail.querySelector('[data-zone="decision-surface"]:not([role="status"])');
+    const anySurface =
+      activeSurface ||
+      leftRail.querySelector(
+        '[aria-label="Pending actions"] [data-zone="decision-surface"], [aria-label="Pending actions"] [data-upkeep-waiting="true"]'
+      );
+
+    // Measure ALL non-decision siblings inside Pending actions (Auto-Pass shortcuts, active auto-pass banner,
+    // IdleTimeout banner, etc.) so they can never push the decision/input window up behind the log or opp plate.
+    const pendingInner = hasPendingControls ? pendingGroup.firstElementChild || pendingGroup : null;
+    let nonDecisionHeight = 0;
+    let nonDecisionCount = 0;
+    if (pendingInner) {
+      for (const child of Array.from(pendingInner.children)) {
+        if (child === anySurface) continue;
+        if (anySurface && child.contains(anySurface)) continue;
+        const r = child.getBoundingClientRect();
+        if (r.height > 0) {
+          nonDecisionHeight += Math.ceil(r.height);
+          nonDecisionCount += 1;
+        } else if (child === autoPassEl) {
+          nonDecisionHeight += cachedAutoPassHeight;
+          nonDecisionCount += 1;
+        }
+      }
+    } else if (hasPendingControls && autoPassEl) {
+      nonDecisionHeight = cachedAutoPassHeight;
+      nonDecisionCount = 1;
+    }
+
+    const stackGaps = hasPendingControls ? nonDecisionCount * STACK_ITEM_GAP : 0;
+    const pendingOverhead = hasPendingControls ? nonDecisionHeight + stackGaps + PENDING_PAD_BOTTOM : 0;
+    const maxDecisionSpace = hasPendingControls
+      ? Math.max(0, Math.floor(pendingBottomY - pendingSlotTopY - pendingOverhead))
+      : 0;
 
     // Only undock if left rail is genuinely collapsed to mobile/narrow width
     const isLogDocked = wantsLogDocked && railRect.width >= 120;
 
     if (!isLogDocked) {
       root.dataset.upkeepLogsDocked = 'false';
-      // Game Log is closed or undocked: automatically expand Decision into the reclaimed vertical space
+      root.dataset.upkeepLogSqueezed = 'false';
+      // Game Log is closed or undocked: expand Decision strictly up to the exact space between oppPlate and
+      // the non-decision controls below it — NEVER exceeding maxDecisionSpace so oppPlate never blocks the top!
       if (hasPendingControls) {
-        const expandedDecisionHeight = Math.max(240, usableForLogAndDecision);
-        root.style.setProperty('--upkeep-ds-height', `${expandedDecisionHeight}px`);
+        root.style.setProperty('--upkeep-ds-height', `${maxDecisionSpace}px`);
+        root.style.setProperty('--upkeep-ds-max-height', `${maxDecisionSpace}px`);
       }
       return;
     }
 
+    const totalSharedSpace = hasPendingControls
+      ? Math.max(0, Math.floor(pendingBottomY - topY - pendingOverhead - LOG_DECISION_GAP))
+      : Math.max(0, Math.floor(pendingBottomY - topY));
+
     let fixedDecisionHeight = 0;
     if (hasPendingControls) {
-      // Generous comfortable Decision height when Game Log is docked, auto-growing for taller prompts
-      // (e.g. Declare Attackers with 2-line button, Commander Zone choices) while keeping Game Log >= 110px
-      const minLogHeight = usableForLogAndDecision >= 340 ? 110 : 96;
-      const maxDecisionForLog = Math.max(160, usableForLogAndDecision - minLogHeight);
-      let targetDecisionHeight = Math.max(228, Math.min(340, Math.round(usableForLogAndDecision * 0.48)));
-
-      const activeSurface = leftRail.querySelector(
-        '[data-zone="decision-surface"]:not([role="status"]):not([role="dialog"])'
+      const isComplexSurface = Boolean(
+        activeSurface && activeSurface.dataset.upkeepComplexDecision === 'true'
       );
+
+      // Measure natural content height without latching onto a previously expanded clientHeight
+      let naturalNeeded = 0;
       if (activeSurface) {
+        const bannerEl = activeSurface.querySelector('.wr-ds-banner');
         const bodyEl = activeSurface.querySelector('.wr-ds-body');
-        if (bodyEl && bodyEl.scrollHeight > 0) {
-          const naturalNeeded = 28 + Math.ceil(bodyEl.scrollHeight) + 6;
-          if (naturalNeeded > targetDecisionHeight) {
-            targetDecisionHeight = Math.min(maxDecisionForLog, naturalNeeded);
+        const bannerH = bannerEl
+          ? Math.max(24, Math.ceil(bannerEl.getBoundingClientRect().height || 28))
+          : 28;
+        if (bodyEl) {
+          if (bodyEl.scrollHeight > bodyEl.clientHeight + 2) {
+            naturalNeeded = bannerH + Math.ceil(bodyEl.scrollHeight) + 8;
+          } else {
+            let childrenH = 0;
+            for (const ch of Array.from(bodyEl.children)) {
+              const cr = ch.getBoundingClientRect();
+              childrenH += cr.height > 0 ? Math.ceil(cr.height) : 0;
+            }
+            if (childrenH > 0) {
+              naturalNeeded = bannerH + childrenH + 28;
+            } else if (bodyEl.scrollHeight > 0) {
+              naturalNeeded = bannerH + Math.ceil(bodyEl.scrollHeight) + 8;
+            }
           }
+        } else if (activeSurface.scrollHeight > 0) {
+          naturalNeeded = Math.ceil(activeSurface.scrollHeight) + 6;
         }
       }
 
-      fixedDecisionHeight = Math.min(maxDecisionForLog, targetDecisionHeight);
+      // Reserve room for the docked Event Log when viewport allows, shrinking the log further for
+      // complex/input prompts so the full input window stays visible — and NEVER overlapping.
+      let minLogHeight = 0;
+      if (totalSharedSpace >= 380) {
+        minLogHeight = isComplexSurface ? 72 : 110;
+      } else if (totalSharedSpace >= 260) {
+        minLogHeight = isComplexSurface ? 64 : 88;
+      } else if (totalSharedSpace >= 190) {
+        minLogHeight = 56;
+      }
+
+      const maxDecisionCap = Math.min(maxDecisionSpace, Math.max(0, totalSharedSpace - minLogHeight));
+      const comfortableBase = Math.min(340, Math.max(180, Math.round(totalSharedSpace * 0.48)));
+      const desiredDecision = naturalNeeded > comfortableBase ? naturalNeeded : comfortableBase;
+
+      fixedDecisionHeight =
+        totalSharedSpace < 190
+          ? Math.min(maxDecisionSpace, totalSharedSpace)
+          : Math.min(maxDecisionCap, Math.max(0, desiredDecision));
+
       root.style.setProperty('--upkeep-ds-height', `${fixedDecisionHeight}px`);
+      root.style.setProperty('--upkeep-ds-max-height', `${fixedDecisionHeight}px`);
     }
 
-    const availHeight = Math.max(88, usableForLogAndDecision - fixedDecisionHeight);
+    // Strict zero-overlap invariant: logTop + availHeight <= expectedDecisionTop - LOG_DECISION_GAP
+    const expectedDecisionTop = hasPendingControls
+      ? pendingBottomY - pendingOverhead - fixedDecisionHeight
+      : pendingBottomY;
+    const maxLogWithoutOverlap = Math.max(
+      0,
+      Math.floor(expectedDecisionTop - topY - (hasPendingControls ? LOG_DECISION_GAP : 0))
+    );
+    const availHeight = hasPendingControls
+      ? Math.min(maxLogWithoutOverlap, Math.max(0, totalSharedSpace - fixedDecisionHeight))
+      : maxLogWithoutOverlap;
     const logLeft = Math.round(railRect.left + 6);
     const logWidth = Math.max(140, Math.round(railRect.width - 12));
 
     lastValidLogGeom = { left: logLeft, top: topY, width: logWidth, height: availHeight };
     root.dataset.upkeepLogsDocked = 'true';
+    root.dataset.upkeepLogSqueezed = availHeight < 48 ? 'true' : 'false';
     root.style.setProperty('--upkeep-log-left', `${logLeft}px`);
     root.style.setProperty('--upkeep-log-top', `${topY}px`);
     root.style.setProperty('--upkeep-log-width', `${logWidth}px`);
@@ -3538,6 +3637,7 @@
     hideUpkeepTooltip();
     lastValidLogGeom = null;
     root.dataset.upkeepLogsDocked = 'false';
+    delete root.dataset.upkeepLogSqueezed;
     root.dataset.upkeepGyDocked = 'false';
     root.dataset.upkeepHideToasts = 'false';
     root.dataset.upkeepTimeline = 'false';
@@ -3558,6 +3658,7 @@
     clearPerPlayerTurnDisplays();
     [
       '--upkeep-ds-height',
+      '--upkeep-ds-max-height',
       '--upkeep-log-left',
       '--upkeep-log-top',
       '--upkeep-log-width',
@@ -3728,6 +3829,7 @@
       leftRail,
       topPlate,
       bottomPlate,
+      leftRail?.querySelector('[aria-label="Pending actions"]'),
       document.querySelector('[aria-label="Pass priority shortcuts"]'),
       document.querySelector('.wr-main-col'),
       document.querySelector('.wr-main-col > .wr-resizable-panel'),

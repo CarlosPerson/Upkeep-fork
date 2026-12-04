@@ -305,6 +305,7 @@ html[data-upkeep-active="true"] aside.wr-rail-right {
 
 html[data-upkeep-active="true"] aside.wr-rail-left {
   border-right: 1px solid var(--upkeep-border) !important;
+  min-height: 0 !important;
 }
 
 html[data-upkeep-active="true"] aside.wr-rail-right {
@@ -570,6 +571,7 @@ html[data-upkeep-active="true"] .wr-plate button[data-zone-anchor="my-graveyard"
 
 html[data-upkeep-active="true"] aside.wr-rail-left [aria-label="Pending actions"] {
   padding: 0 6px 6px !important;
+  min-height: 0 !important;
   display: flex !important;
   flex-direction: column !important;
   justify-content: flex-end !important;
@@ -582,19 +584,35 @@ html[data-upkeep-active="true"] aside.wr-rail-left [aria-label="Pending actions"
   flex-direction: column !important;
   gap: 6px !important;
   margin-top: auto !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  overflow: hidden !important;
   padding: 0 !important;
   width: 100% !important;
   box-sizing: border-box !important;
 }
 
-/* Lock ONLY left-rail docked Decision & Waiting boxes to fixed height (NEVER clamp modal dialogs like Kozilek's Command!) */
-html[data-upkeep-active="true"] aside.wr-rail-left [aria-label="Pending actions"] > div > :first-child:not([aria-label="Pass priority shortcuts"]),
+/* Centered / floating modal decision surfaces outside the left rail (e.g. Scry, Surveil) NEVER get crushed to 248px.
+ * Placed before left-rail rules so left-rail active decisions (which also carry role="dialog") stay strictly bounded
+ * inside the left rail. Never override z-index here so Endstep's native dialog scrim stacking stays intact. */
+html[data-upkeep-active="true"] [role="dialog"][data-zone="decision-surface"] {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: 88vh !important;
+  flex: 0 1 auto !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+/* Size left-rail docked Decision & Waiting boxes strictly inside the computed budget (never overflowing into
+ * the docked Event Log or the opponent player plate, and never stretching sibling IdleTimeout banners). */
+html[data-upkeep-active="true"] aside.wr-rail-left [aria-label="Pending actions"] [data-zone="decision-surface"],
 html[data-upkeep-active="true"] aside.wr-rail-left [data-upkeep-waiting="true"],
-html[data-upkeep-active="true"] aside.wr-rail-left [data-zone="decision-surface"]:not([role="dialog"]) {
+html[data-upkeep-active="true"] aside.wr-rail-left [data-zone="decision-surface"] {
   height: var(--upkeep-ds-height, 248px) !important;
-  min-height: var(--upkeep-ds-height, 248px) !important;
-  max-height: var(--upkeep-ds-height, 248px) !important;
-  flex: 0 0 var(--upkeep-ds-height, 248px) !important;
+  min-height: 0 !important;
+  max-height: var(--upkeep-ds-max-height, var(--upkeep-ds-height, 248px)) !important;
+  flex: 0 1 var(--upkeep-ds-height, 248px) !important;
   display: flex !important;
   flex-direction: column !important;
   overflow-y: auto !important;
@@ -605,27 +623,18 @@ html[data-upkeep-active="true"] aside.wr-rail-left [data-zone="decision-surface"
   gap: 0 !important;
 }
 
-/* Complex multi-mode decisions (e.g. Kozilek's Command) inside left rail can expand & scroll freely */
+/* Complex / input decisions (e.g. Choose Card Name, Kozilek's Command) inside left rail grow up to the exact
+ * available budget (--upkeep-ds-max-height) and scroll cleanly inside .wr-ds-body without ever clipping at top */
+html[data-upkeep-active="true"] aside.wr-rail-left [aria-label="Pending actions"] [data-zone="decision-surface"][data-upkeep-complex-decision="true"],
 html[data-upkeep-active="true"] aside.wr-rail-left [data-zone="decision-surface"][data-upkeep-complex-decision="true"] {
   height: auto !important;
-  min-height: var(--upkeep-ds-height, 248px) !important;
-  max-height: calc(100vh - 210px) !important;
-  flex: 0 1 auto !important;
-  overflow-y: auto !important;
-  position: relative !important;
-  z-index: 38 !important;
-}
-
-/* Centered / floating modal decision surfaces (e.g. Modal Spells, Scry, Surveil) NEVER get crushed to 248px.
- * Never override z-index here so Endstep's native --es-z-dlg-scrim / --es-z-dlg stacking (39/40 or 191/192) stays intact. */
-html[data-upkeep-active="true"] [role="dialog"][data-zone="decision-surface"],
-html[data-upkeep-active="true"] :not(aside) > [data-zone="decision-surface"] {
-  height: auto !important;
-  min-height: 0 !important;
-  max-height: 88vh !important;
+  min-height: min(var(--upkeep-ds-height, 248px), var(--upkeep-ds-max-height, 100%)) !important;
+  max-height: var(--upkeep-ds-max-height, var(--upkeep-ds-height, 248px)) !important;
   flex: 0 1 auto !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
+  position: relative !important;
+  z-index: 22 !important;
 }
 
 /* Waiting state card (Endstep renders [data-zone="decision-surface"][role="status"] with opacity-70).
@@ -824,6 +833,7 @@ html[data-upkeep-active="true"] [data-zone="decision-surface"] .wr-ds-body {
   min-height: 0 !important;
   display: flex !important;
   flex-direction: column !important;
+  justify-content: flex-start !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
   box-sizing: border-box !important;
@@ -1304,6 +1314,11 @@ html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-pa
   box-shadow: none !important;
   animation: none !important;
   transition: none !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-logs-docked="true"][data-upkeep-log-squeezed="true"] [data-gamelog-panel] {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 html[data-upkeep-active="true"][data-upkeep-logs-docked="true"] [data-gamelog-panel] [data-gamelog-resize] {
