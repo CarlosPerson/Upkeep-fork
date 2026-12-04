@@ -292,10 +292,8 @@
     const next = {
       ...baseState,
       ...(isPlainObject(patch.state) ? patch.state : {}),
+      pendingAction: deltaPayload.pendingAction,
     };
-    if ('pendingAction' in deltaPayload) {
-      next.pendingAction = deltaPayload.pendingAction;
-    }
 
     if (Array.isArray(patch.players) && patch.players.length > 0 && Array.isArray(baseState.players)) {
       const pMap = new Map();
@@ -761,78 +759,73 @@
   }
 
   function collectActionableCardIds(stateRoot, players) {
+    const empty = { playableIds: [], selectableIds: [] };
+    if (/^\/spectate\//.test(window.location.pathname)) return empty;
+
     const gyIds = new Set();
+    let mySeatIdx = viewerSeat !== null ? viewerSeat : null;
+
     if (Array.isArray(players)) {
-      for (const p of players) {
+      for (let idx = 0; idx < players.length; idx++) {
+        const p = players[idx];
+        if (!p) continue;
+        if (mySeatIdx === null && p.isSelf) {
+          mySeatIdx = typeof p.seat === 'number' ? p.seat : idx;
+        }
         if (!Array.isArray(p.graveyard)) continue;
         for (const c of p.graveyard) {
           if (c && c.id !== undefined && c.id !== null) gyIds.add(String(c.id));
         }
       }
     }
-    if (gyIds.size === 0) return [];
+    if (gyIds.size === 0) return empty;
 
-    const actionable = new Set();
+    const s = isPlainObject(stateRoot?.state) ? stateRoot.state : stateRoot;
+    if (!isPlainObject(s)) return empty;
 
-    // 1. Check direct playability flags on raw graveyard cards inside stateRoot
-    if (stateRoot && Array.isArray(stateRoot.players)) {
-      for (const p of stateRoot.players) {
-        const gyRaw = p?.graveyard ?? p?.graveyardCards ?? p?.zones?.graveyard;
-        if (!Array.isArray(gyRaw)) continue;
-        for (const raw of gyRaw) {
-          if (!raw || typeof raw !== 'object') continue;
-          const id = raw.id != null ? String(raw.id) : raw.cardId != null ? String(raw.cardId) : '';
-          if (!id || !gyIds.has(id)) continue;
-          if (
-            raw.playable ||
-            raw.castable ||
-            raw.activatable ||
-            raw.canCast ||
-            raw.canActivate ||
-            raw.selectable ||
-            raw.validTarget ||
-            raw.highlighted ||
-            (Array.isArray(raw.legalActions) && raw.legalActions.length > 0) ||
-            (Array.isArray(raw.actions) && raw.actions.length > 0)
-          ) {
-            actionable.add(id);
-          }
+    const pending = s.pendingAction;
+    if (!isPlainObject(pending) || !Array.isArray(pending.cardOptions) || pending.cardOptions.length === 0) {
+      return empty;
+    }
+
+    const playable = new Set();
+    const selectable = new Set();
+    const macroRunning = s.macro?.state === 'RUNNING';
+    const pendingType = String(pending.type || '');
+
+    if (pendingType === 'PRIORITY') {
+      // Exact mirror of Endstep GameView: playable only when viewer has priority and no macro is running
+      const hasPriority =
+        !macroRunning &&
+        mySeatIdx !== null &&
+        s.priorityPlayerId !== undefined &&
+        s.priorityPlayerId !== null &&
+        String(s.priorityPlayerId) === String(mySeatIdx);
+      if (hasPriority) {
+        for (const opt of pending.cardOptions) {
+          if (!opt || typeof opt !== 'object' || opt.id === undefined || opt.id === null) continue;
+          const sid = String(opt.id);
+          if (gyIds.has(sid)) playable.add(sid);
+        }
+      }
+    } else if (
+      pendingType === 'CHOOSE_TARGETS' ||
+      pendingType === 'CHOOSE_CARDS' ||
+      pendingType === 'PAY_MANA'
+    ) {
+      if (pending.contextType !== 'sideboard') {
+        for (const opt of pending.cardOptions) {
+          if (!opt || typeof opt !== 'object' || opt.id === undefined || opt.id === null) continue;
+          const sid = String(opt.id);
+          if (gyIds.has(sid)) selectable.add(sid);
         }
       }
     }
 
-    // 2. Scan pendingAction (and any top-level legalActions / playableIds) for references to graveyard card IDs
-    const scanRoots = [];
-    if (stateRoot?.pendingAction) scanRoots.push(stateRoot.pendingAction);
-    if (stateRoot?.legalActions) scanRoots.push(stateRoot.legalActions);
-    if (stateRoot?.playableCards) scanRoots.push(stateRoot.playableCards);
-    if (stateRoot?.playableIds) scanRoots.push(stateRoot.playableIds);
-
-    const seen = new Set();
-    let visits = 0;
-    const stack = scanRoots.slice();
-    while (stack.length > 0 && visits < 600) {
-      const cur = stack.pop();
-      visits++;
-      if (cur === null || cur === undefined) continue;
-      if (typeof cur === 'string' || typeof cur === 'number') {
-        const s = String(cur);
-        if (gyIds.has(s)) actionable.add(s);
-        continue;
-      }
-      if (typeof cur !== 'object' || seen.has(cur)) continue;
-      seen.add(cur);
-      if (Array.isArray(cur)) {
-        for (let i = 0; i < cur.length; i++) stack.push(cur[i]);
-      } else {
-        for (const k of Object.keys(cur)) {
-          if (gyIds.has(k)) actionable.add(k);
-          stack.push(cur[k]);
-        }
-      }
-    }
-
-    return Array.from(actionable);
+    return {
+      playableIds: Array.from(playable),
+      selectableIds: Array.from(selectable),
+    };
   }
 
   function extractTurnInfoFromState(root) {
@@ -910,7 +903,7 @@
 
   function emitExtracted(extracted, stateRoot) {
     if (!extracted || !Array.isArray(extracted.players) || extracted.players.length === 0) return;
-    const actionableIds = collectActionableCardIds(stateRoot || trackedState, extracted.players);
+    const { playableIds, selectableIds } = collectActionableCardIds(stateRoot || trackedState, extracted.players);
     const turnInfo = extractTurnInfoFromState(stateRoot || trackedState);
     const sig = JSON.stringify([
       extracted.players.map((p) => [
@@ -920,7 +913,8 @@
         p.catalog.length,
       ]),
       extracted.stackCatalog?.length || 0,
-      actionableIds,
+      playableIds,
+      selectableIds,
       turnInfo,
     ]);
     if (sig === lastSignature) return;
@@ -931,9 +925,10 @@
         kind: 'graveyards',
         players: extracted.players,
         stackCatalog: extracted.stackCatalog || [],
-        actionableIds,
-        turnInfo,
+        playableIds,
+        selectableIds,
         ts: Date.now(),
+        turnInfo,
       },
       ORIGIN
     );
@@ -944,6 +939,7 @@
     if (
       !text.includes('GAME_STATE') &&
       !text.includes('GAME_DELTA') &&
+      !text.includes('GAME_OVER') &&
       !text.includes('ATTACHED') &&
       !text.includes('graveyard') &&
       !text.includes('Graveyard') &&
@@ -963,8 +959,9 @@
         return;
       }
 
-      if (parsed.type === 'GAME_STATE' && isPlainObject(parsed.payload)) {
-        trackedState = parsed.payload;
+      if ((parsed.type === 'GAME_STATE' || parsed.type === 'GAME_OVER') && isPlainObject(parsed.payload)) {
+        trackedState =
+          parsed.type === 'GAME_OVER' ? { ...parsed.payload, pendingAction: null } : parsed.payload;
         extractMatchContextFromPayload(trackedState);
         emitExtracted(extractGraveyardsFromPayload(trackedState), trackedState);
         return;

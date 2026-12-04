@@ -258,7 +258,8 @@
   let peekInFlight = false;
   let cardActionInFlight = false;
   let popoutInFlight = false;
-  let actionableCardIds = new Set();
+  let playableCardIds = new Set();
+  let selectableCardIds = new Set();
   let wsTurnHistory = new Map(); // rawTurnNumber -> activeOwnerKey
   let wsPlayerCount = 2;
   let layoutsStore = createDefaultLayoutsStore();
@@ -1080,8 +1081,12 @@
 
     let updated = false;
 
-    if (Array.isArray(data.actionableIds)) {
-      actionableCardIds = new Set(data.actionableIds.map((id) => String(id)));
+    if (Array.isArray(data.playableIds)) {
+      playableCardIds = new Set(data.playableIds.map((id) => String(id)));
+      updated = true;
+    }
+    if (Array.isArray(data.selectableIds)) {
+      selectableCardIds = new Set(data.selectableIds.map((id) => String(id)));
       updated = true;
     }
 
@@ -1272,9 +1277,17 @@
 
   function closeDialogElement(dialog) {
     if (dialog) {
-      const closeBtn = dialog.querySelector(
+      let closeBtn = dialog.querySelector(
         'button[aria-label*="close" i], button[title*="close" i], [data-testid*="close" i]'
       );
+      if (!closeBtn) {
+        const btns = Array.from(dialog.querySelectorAll('button'));
+        closeBtn =
+          btns.find((b) => {
+            const txt = (b.textContent || '').trim().toLowerCase();
+            return txt === 'close' || txt === '×' || txt === '✕';
+          }) || null;
+      }
       if (closeBtn) {
         closeBtn.click();
         return;
@@ -1401,6 +1414,44 @@
     return null;
   }
 
+  function resolveCardTileWrapper(img, container) {
+    let cur = img?.parentElement || null;
+    while (cur && cur !== container && cur !== document.body) {
+      if (cur.matches('[data-reveal-fan-slot]')) {
+        return cur.querySelector('[data-hit-zone]') || cur;
+      }
+      if (
+        cur.classList.contains('card-playable') ||
+        cur.classList.contains('wr-mk-target') ||
+        cur.classList.contains('wr-mk-target-locked') ||
+        cur.classList.contains('justify-self-center')
+      ) {
+        return cur;
+      }
+      if (cur.parentElement && cur.parentElement !== container && cur.parentElement.classList.contains('grid')) {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return img?.parentElement && img.parentElement !== container ? img.parentElement : img;
+  }
+
+  function isElementActionableInEndstep(el, container) {
+    let cur = el;
+    while (cur && cur !== container && cur !== document.body) {
+      if (
+        cur.classList.contains('card-playable') ||
+        cur.classList.contains('wr-mk-target') ||
+        cur.classList.contains('wr-mk-target-locked') ||
+        cur.classList.contains('cursor-pointer')
+      ) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
   function findMatchingCardElementInContainer(container, card, occurrenceIndex) {
     if (!container || !card) return null;
 
@@ -1412,25 +1463,28 @@
       }
     }
 
-    // 1. Exact card instance ID match (prefer actionable IDs first)
+    // 1. Exact card instance ID match (Endstep pop-out slots use data-reveal-fan-slot="${card.id}")
     const sortedIds = candidateIds.slice().sort((a, b) => {
-      const aAct = actionableCardIds.has(a) ? 0 : 1;
-      const bAct = actionableCardIds.has(b) ? 0 : 1;
+      const aAct = playableCardIds.has(a) || selectableCardIds.has(a) ? 0 : 1;
+      const bAct = playableCardIds.has(b) || selectableCardIds.has(b) ? 0 : 1;
       return aAct - bAct;
     });
     for (const cid of sortedIds) {
       const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(cid) : cid;
+      const fanSlot = querySafe(`[data-reveal-fan-slot="${escaped}"]`, container);
+      if (fanSlot && fanSlot !== container) {
+        return fanSlot.querySelector('[data-hit-zone]') || fanSlot;
+      }
       const byAttr =
         querySafe(`[data-card-id="${escaped}"]`, container) ||
         querySafe(`[data-object-id="${escaped}"]`, container) ||
-        querySafe(`[data-instance-id="${escaped}"]`, container) ||
-        querySafe(`[data-id="${escaped}"]`, container);
-      if (byAttr) {
-        return byAttr.closest('button, [role="button"], [tabindex]') || byAttr;
+        querySafe(`[data-instance-id="${escaped}"]`, container);
+      if (byAttr && byAttr !== container) {
+        return byAttr;
       }
     }
 
-    // 2. Fallback: match by card name & occurrence index inside container
+    // 2. Match inside Endstep's native Graveyard modal (.grid > div.justify-self-center) by card name
     const targetName = String(card.name || '').trim().toLowerCase();
     if (!targetName) return null;
 
@@ -1447,19 +1501,17 @@
         } catch (_) {}
       }
       if (name.toLowerCase() !== targetName) return;
-      const clickEl =
-        img.closest('button, [role="button"], [data-card-id], [data-object-id], [tabindex]') ||
-        img.parentElement ||
-        img;
-      if (!seenTargets.has(clickEl)) {
+      const clickEl = resolveCardTileWrapper(img, container);
+      if (clickEl && clickEl !== container && !seenTargets.has(clickEl)) {
         seenTargets.add(clickEl);
         matches.push(clickEl);
       }
     });
 
     if (matches.length === 0) {
-      const tiles = container.querySelectorAll('[data-card-name], [data-card-id][aria-label], button[aria-label]');
+      const tiles = container.querySelectorAll('[data-card-name], [data-card-id][aria-label]');
       tiles.forEach((tile) => {
+        if (tile === container) return;
         const label = (tile.getAttribute('data-card-name') || tile.getAttribute('aria-label') || '')
           .trim()
           .toLowerCase();
@@ -1473,23 +1525,41 @@
     }
 
     if (matches.length === 0) return null;
+
+    // Prefer the card wrapper Endstep itself marks as targetable or playable
+    if (card.selectable) {
+      const targetMatch = matches.find(
+        (el) => el.classList.contains('wr-mk-target') || el.classList.contains('wr-mk-target-locked')
+      );
+      if (targetMatch) return targetMatch;
+    }
+    if (card.playable) {
+      const playMatch = matches.find((el) => el.classList.contains('card-playable'));
+      if (playMatch) return playMatch;
+    }
+    const anyActionable = matches.find((el) => isElementActionableInEndstep(el, container));
+    if (anyActionable) return anyActionable;
+
     if (typeof occurrenceIndex === 'number' && occurrenceIndex >= 0 && occurrenceIndex < matches.length) {
       return matches[occurrenceIndex];
     }
-    return matches[matches.length - 1];
+    return matches[0];
   }
 
-  function snapshotDecisionSignature() {
-    const ds = document.querySelector('[data-zone="decision-surface"]');
-    const stackEl = findStackPanel();
-    const dsText = (ds?.textContent || '').replace(/\s+/g, ' ').trim();
-    const stackText = (stackEl?.textContent || '').replace(/\s+/g, ' ').trim();
-    const openMenus = document.querySelectorAll('[role="menu"], [data-radix-popper-content-wrapper]').length;
-    return `${dsText}||${stackText}||${openMenus}`;
-  }
-
-  async function activateGraveyardCard(owner, card, occurrenceIndex, { contextMenu = false } = {}) {
-    if (cardActionInFlight || peekInFlight) return;
+  async function activateGraveyardCard(
+    owner,
+    card,
+    occurrenceIndex,
+    { contextMenu = false, clientX = null, clientY = null } = {}
+  ) {
+    if (cardActionInFlight) return;
+    if (peekInFlight) {
+      const waitDeadline = Date.now() + 650;
+      while (peekInFlight && Date.now() < waitDeadline) {
+        await new Promise((r) => window.setTimeout(r, 25));
+      }
+      if (peekInFlight || cardActionInFlight) return;
+    }
     hideCardZoom();
 
     const gyBtn = getGraveyardButton(owner);
@@ -1502,16 +1572,19 @@
       if (!existing) {
         if (!gyBtn || gyBtn.disabled) return;
         const preExistingDialogs = new Set(findOpenZoneDialogs());
-        gyBtn.click();
+        // Keep Endstep's temporary modal invisible while forwarding the click (zero flash)
+        document.documentElement.dataset.upkeepPeekingGy = 'true';
         openedTemporarily = true;
+        gyBtn.click();
 
         const deadline = Date.now() + 480;
         while (Date.now() < deadline) {
-          await new Promise((r) => window.setTimeout(r, 35));
+          await new Promise((r) => window.setTimeout(r, 20));
           const nowPopout = findOpenNativeGraveyardContainer(owner);
           if (nowPopout && nowPopout.isPopout) {
             existing = nowPopout;
             openedTemporarily = false;
+            delete document.documentElement.dataset.upkeepPeekingGy;
             break;
           }
           const newDialogs = findOpenZoneDialogs().filter((d) => !preExistingDialogs.has(d));
@@ -1530,15 +1603,24 @@
         }
       }
 
-      if (!existing || !existing.container) return;
+      if (!existing || !existing.container) {
+        if (openedTemporarily && openedDialog && openedDialog.isConnected) {
+          closeDialogElement(openedDialog);
+        }
+        return;
+      }
 
       const targetEl = findMatchingCardElementInContainer(existing.container, card, occurrenceIndex);
-      if (!targetEl) return;
+      if (!targetEl) {
+        if (openedTemporarily && openedDialog && openedDialog.isConnected) {
+          closeDialogElement(openedDialog);
+        }
+        return;
+      }
 
-      const beforeSig = snapshotDecisionSignature();
       const rect = targetEl.getBoundingClientRect();
-      const clientX = Math.round(rect.left + rect.width / 2);
-      const clientY = Math.round(rect.top + rect.height / 2);
+      const x = Number.isFinite(clientX) ? Math.round(clientX) : Math.round(rect.left + rect.width / 2);
+      const y = Number.isFinite(clientY) ? Math.round(clientY) : Math.round(rect.top + rect.height / 2);
 
       if (contextMenu) {
         targetEl.dispatchEvent(
@@ -1548,71 +1630,47 @@
             view: window,
             button: 2,
             buttons: 2,
-            clientX,
-            clientY,
+            clientX: x,
+            clientY: y,
           })
         );
+        if (openedTemporarily && openedDialog && openedDialog.isConnected) {
+          await new Promise((r) => window.setTimeout(r, 30));
+          if (openedDialog.isConnected) closeDialogElement(openedDialog);
+        }
       } else {
-        targetEl.dispatchEvent(
-          new PointerEvent('pointerdown', {
-            bubbles: true,
-            cancelable: true,
-            view: window,
-            button: 0,
-            buttons: 1,
-            clientX,
-            clientY,
-          })
-        );
-        targetEl.dispatchEvent(
-          new MouseEvent('mousedown', {
-            bubbles: true,
-            cancelable: true,
-            view: window,
-            button: 0,
-            buttons: 1,
-            clientX,
-            clientY,
-          })
-        );
-        targetEl.dispatchEvent(
-          new PointerEvent('pointerup', {
-            bubbles: true,
-            cancelable: true,
-            view: window,
-            button: 0,
-            buttons: 0,
-            clientX,
-            clientY,
-          })
-        );
-        targetEl.dispatchEvent(
-          new MouseEvent('mouseup', {
-            bubbles: true,
-            cancelable: true,
-            view: window,
-            button: 0,
-            buttons: 0,
-            clientX,
-            clientY,
-          })
-        );
-        targetEl.click();
-      }
-
-      // If we opened a temporary modal dialog and the click triggered an immediate game action
-      // (without opening an in-dialog choice menu), auto-close the modal so the player stays on the board.
-      if (openedTemporarily && openedDialog && openedDialog.isConnected && !contextMenu) {
-        await new Promise((r) => window.setTimeout(r, 130));
-        const hasOpenMenu = Boolean(
-          document.querySelector('[role="menu"], [data-radix-popper-content-wrapper] [role="menuitem"]')
-        );
-        const afterSig = snapshotDecisionSignature();
-        if (openedDialog.isConnected && !hasOpenMenu && afterSig !== beforeSig) {
-          closeDialogElement(openedDialog);
+        const domActionable = isElementActionableInEndstep(targetEl, existing.container);
+        if (domActionable || card.actionable) {
+          // Single bubbling click with exact user cursor coords so Endstep's multi-ability menu opens next to the cursor
+          targetEl.dispatchEvent(
+            new MouseEvent('click', {
+              bubbles: true,
+              cancelable: true,
+              view: window,
+              button: 0,
+              buttons: 0,
+              clientX: x,
+              clientY: y,
+            })
+          );
+          if (openedTemporarily && openedDialog) {
+            await new Promise((r) => window.setTimeout(r, 50));
+            if (openedDialog.isConnected) {
+              closeDialogElement(openedDialog);
+            }
+          }
+        } else {
+          if (openedTemporarily && openedDialog && openedDialog.isConnected) {
+            closeDialogElement(openedDialog);
+          }
+          setStatusNotice(owner, 'Not playable right now', 1500);
         }
       }
     } finally {
+      if (openedTemporarily) {
+        await new Promise((r) => window.setTimeout(r, 25));
+        delete document.documentElement.dataset.upkeepPeekingGy;
+      }
       cardActionInFlight = false;
     }
   }
@@ -1997,20 +2055,25 @@
       const card = enrichCard(owner, rawCard);
       const key = card.name.toLowerCase();
       const cid = card.id ? String(card.id) : '';
-      const isActionable = Boolean(cid && actionableCardIds.has(cid));
+      const isPlayable = Boolean(cid && playableCardIds.has(cid));
+      const isSelectable = Boolean(cid && selectableCardIds.has(cid));
       if (!map.has(key)) {
         map.set(key, {
           ...card,
           ids: cid ? [cid] : [],
           qty: 1,
-          actionable: isActionable,
+          playable: isPlayable,
+          selectable: isSelectable,
+          actionable: isPlayable || isSelectable,
           occurrenceIndex: 0,
         });
       } else {
         const existing = map.get(key);
         existing.qty += 1;
         if (cid && !existing.ids.includes(cid)) existing.ids.push(cid);
-        if (isActionable) existing.actionable = true;
+        if (isPlayable) existing.playable = true;
+        if (isSelectable) existing.selectable = true;
+        if (isPlayable || isSelectable) existing.actionable = true;
         if (!hasCustomPrintingUrl(existing.imageUrl) && hasCustomPrintingUrl(card.imageUrl)) {
           existing.imageUrl = card.imageUrl;
         }
@@ -2030,11 +2093,15 @@
       const occ = nameCounts.get(key) || 0;
       nameCounts.set(key, occ + 1);
       const cid = card.id ? String(card.id) : '';
+      const isPlayable = Boolean(cid && playableCardIds.has(cid));
+      const isSelectable = Boolean(cid && selectableCardIds.has(cid));
       return {
         ...card,
         ids: cid ? [cid] : [],
         qty: 1,
-        actionable: Boolean(cid && actionableCardIds.has(cid)),
+        playable: isPlayable,
+        selectable: isSelectable,
+        actionable: isPlayable || isSelectable,
         occurrenceIndex: occ,
         orderPos: idx + 1,
         totalInGy: cards.length,
@@ -2261,7 +2328,11 @@
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'upkeep-gy-row';
-        if (card.actionable) {
+        if (card.playable) {
+          row.dataset.playable = 'true';
+          row.dataset.actionable = 'true';
+        } else if (card.selectable) {
+          row.dataset.selectable = 'true';
           row.dataset.actionable = 'true';
         }
         const orderHint =
@@ -2270,7 +2341,11 @@
             : card.qty > 1
             ? ` (×${card.qty})`
             : '';
-        const actionHint = card.actionable ? ' · Click to cast / activate' : ' · Click to interact / inspect';
+        const actionHint = card.playable
+          ? ' · Click to cast / activate'
+          : card.selectable
+          ? ' · Click to select target'
+          : ' · Right-click to pin preview';
         row.setAttribute('aria-label', `${card.name}${orderHint}`);
         row.title = `${card.name}${orderHint}${actionHint}`;
 
@@ -2290,11 +2365,16 @@
         row.appendChild(thumb);
         row.appendChild(fallback);
 
-        if (card.actionable) {
+        if (card.playable) {
           const playTag = document.createElement('span');
           playTag.className = 'upkeep-gy-card-playable';
           playTag.textContent = 'PLAY';
           row.appendChild(playTag);
+        } else if (card.selectable) {
+          const pickTag = document.createElement('span');
+          pickTag.className = 'upkeep-gy-card-selectable';
+          pickTag.textContent = 'PICK';
+          row.appendChild(pickTag);
         }
 
         if (card.qty > 1) {
@@ -2311,12 +2391,20 @@
         row.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          activateGraveyardCard(owner, card, card.occurrenceIndex, { contextMenu: false });
+          activateGraveyardCard(owner, card, card.occurrenceIndex, {
+            contextMenu: false,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          });
         });
         row.addEventListener('contextmenu', (e) => {
           e.preventDefault();
           e.stopPropagation();
-          activateGraveyardCard(owner, card, card.occurrenceIndex, { contextMenu: true });
+          activateGraveyardCard(owner, card, card.occurrenceIndex, {
+            contextMenu: true,
+            clientX: e.clientX,
+            clientY: e.clientY,
+          });
         });
 
         listEl.appendChild(row);
@@ -3467,7 +3555,8 @@
     hideUpkeepTooltip();
     prevOppLife = null;
     prevSelfLife = null;
-    actionableCardIds.clear();
+    playableCardIds.clear();
+    selectableCardIds.clear();
     wsTurnHistory.clear();
     wsPlayerCount = 2;
     gyState.opp = createGyBucket();
