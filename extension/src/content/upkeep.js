@@ -1295,7 +1295,7 @@
   }
 
   async function peekGraveyard(owner, { force = false } = {}) {
-    if (peekInFlight) return false;
+    if (peekInFlight || cardActionInFlight) return false;
     const bucket = gyState[owner];
     if (!bucket) return false;
 
@@ -1401,6 +1401,12 @@
     return null;
   }
 
+  // closest() bounded to descendants of `container` (the container itself excluded).
+  function closestWithin(el, selector, container) {
+    const hit = el.closest(selector);
+    return hit && hit !== container && container.contains(hit) ? hit : null;
+  }
+
   function findMatchingCardElementInContainer(container, card, occurrenceIndex) {
     if (!container || !card) return null;
 
@@ -1421,12 +1427,15 @@
     for (const cid of sortedIds) {
       const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(cid) : cid;
       const byAttr =
+        // Endstep zone pop-out tiles: the slot itself carries the click handler
+        querySafe(`[data-reveal-fan-slot="${escaped}"]`, container) ||
         querySafe(`[data-card-id="${escaped}"]`, container) ||
         querySafe(`[data-object-id="${escaped}"]`, container) ||
         querySafe(`[data-instance-id="${escaped}"]`, container) ||
         querySafe(`[data-id="${escaped}"]`, container);
       if (byAttr) {
-        return byAttr.closest('button, [role="button"], [tabindex]') || byAttr;
+        if (byAttr.hasAttribute('data-reveal-fan-slot')) return byAttr;
+        return closestWithin(byAttr, 'button, [role="button"], [tabindex]', container) || byAttr;
       }
     }
 
@@ -1447,9 +1456,10 @@
         } catch (_) {}
       }
       if (name.toLowerCase() !== targetName) return;
+      // Never climb to the container itself (Radix dialogs carry tabindex="-1"): clicking the
+      // image bubbles up to the tile's own click handler.
       const clickEl =
-        img.closest('button, [role="button"], [data-card-id], [data-object-id], [tabindex]') ||
-        img.parentElement ||
+        closestWithin(img, 'button, [role="button"], [data-card-id], [data-object-id], [data-reveal-fan-slot], [tabindex]', container) ||
         img;
       if (!seenTargets.has(clickEl)) {
         seenTargets.add(clickEl);
@@ -1479,15 +1489,6 @@
     return matches[matches.length - 1];
   }
 
-  function snapshotDecisionSignature() {
-    const ds = document.querySelector('[data-zone="decision-surface"]');
-    const stackEl = findStackPanel();
-    const dsText = (ds?.textContent || '').replace(/\s+/g, ' ').trim();
-    const stackText = (stackEl?.textContent || '').replace(/\s+/g, ' ').trim();
-    const openMenus = document.querySelectorAll('[role="menu"], [data-radix-popper-content-wrapper]').length;
-    return `${dsText}||${stackText}||${openMenus}`;
-  }
-
   async function activateGraveyardCard(owner, card, occurrenceIndex, { contextMenu = false } = {}) {
     if (cardActionInFlight || peekInFlight) return;
     hideCardZoom();
@@ -1502,6 +1503,8 @@
       if (!existing) {
         if (!gyBtn || gyBtn.disabled) return;
         const preExistingDialogs = new Set(findOpenZoneDialogs());
+        // Keep the native zone view invisible while it is only used as a click relay.
+        document.documentElement.dataset.upkeepPeekingGy = 'true';
         gyBtn.click();
         openedTemporarily = true;
 
@@ -1532,10 +1535,15 @@
 
       if (!existing || !existing.container) return;
 
-      const targetEl = findMatchingCardElementInContainer(existing.container, card, occurrenceIndex);
+      // The pop-out can be detected before its card tiles are rendered: retry briefly.
+      let targetEl = findMatchingCardElementInContainer(existing.container, card, occurrenceIndex);
+      const tileDeadline = Date.now() + 600;
+      while (!targetEl && Date.now() < tileDeadline) {
+        await new Promise((r) => window.setTimeout(r, 40));
+        targetEl = findMatchingCardElementInContainer(existing.container, card, occurrenceIndex);
+      }
       if (!targetEl) return;
 
-      const beforeSig = snapshotDecisionSignature();
       const rect = targetEl.getBoundingClientRect();
       const clientX = Math.round(rect.left + rect.width / 2);
       const clientY = Math.round(rect.top + rect.height / 2);
@@ -1600,19 +1608,15 @@
         targetEl.click();
       }
 
-      // If we opened a temporary modal dialog and the click triggered an immediate game action
-      // (without opening an in-dialog choice menu), auto-close the modal so the player stays on the board.
-      if (openedTemporarily && openedDialog && openedDialog.isConnected && !contextMenu) {
-        await new Promise((r) => window.setTimeout(r, 130));
-        const hasOpenMenu = Boolean(
-          document.querySelector('[role="menu"], [data-radix-popper-content-wrapper] [role="menuitem"]')
-        );
-        const afterSig = snapshotDecisionSignature();
-        if (openedDialog.isConnected && !hasOpenMenu && afterSig !== beforeSig) {
-          closeDialogElement(openedDialog);
-        }
-      }
     } finally {
+      // The temporary dialog is only a click relay: Endstep closes it itself when the cast starts.
+      // Close it on every other exit (nothing happened, card not found) so it never shows up.
+      if (openedTemporarily && !contextMenu) {
+        await new Promise((r) => window.setTimeout(r, 130));
+        if (openedDialog?.isConnected) closeDialogElement(openedDialog);
+        await new Promise((r) => window.setTimeout(r, 60));
+      }
+      delete document.documentElement.dataset.upkeepPeekingGy;
       cardActionInFlight = false;
     }
   }
@@ -2270,7 +2274,7 @@
             : card.qty > 1
             ? ` (×${card.qty})`
             : '';
-        const actionHint = card.actionable ? ' · Click to cast / activate' : ' · Click to interact / inspect';
+        const actionHint = card.actionable ? ' · Click to cast / activate' : '';
         row.setAttribute('aria-label', `${card.name}${orderHint}`);
         row.title = `${card.name}${orderHint}${actionHint}`;
 
@@ -2311,6 +2315,8 @@
         row.addEventListener('click', (e) => {
           e.preventDefault();
           e.stopPropagation();
+          // Only playable / selectable cards do something; others stay a passive list (hover zooms).
+          if (!card.actionable) return;
           activateGraveyardCard(owner, card, card.occurrenceIndex, { contextMenu: false });
         });
         row.addEventListener('contextmenu', (e) => {
