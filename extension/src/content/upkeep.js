@@ -159,7 +159,9 @@
     battlefieldTexture: true,
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
     graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
-    priorityHighlight: 'panel', // 'frame' | 'panel' | 'board' | 'panel-board' | 'off': cue while you have priority / a pending decision
+    // Cue while you have priority / a pending decision: 'frame' | 'panel' | 'board' | 'panel-board' | 'off',
+    // or 'half' / 'half-panel': highlight the battlefield half of whoever has priority (+ your decision panel).
+    priorityHighlight: 'panel',
     perPlayerTurnCounter: true, // MTGO-style per-player turn count (P1 T1, P2 T1, P1 T2...)
     colors: { ...COLOR_PRESETS.none },
     logsWidth: 278,
@@ -611,7 +613,7 @@
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
       graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
       perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
-      priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'off'].includes(saved.priorityHighlight)
+      priorityHighlight: PRIORITY_HIGHLIGHT_MODES.includes(saved.priorityHighlight)
         ? saved.priorityHighlight
         : 'panel',
       colors: mergedColors,
@@ -1265,6 +1267,8 @@
       }
     }
   }
+
+  const PRIORITY_HIGHLIGHT_MODES = ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'];
 
   const SIDEBOARD_SELECTOR = '[data-testid="sideboard-view"], [data-testid="sideboard-loading"], .es-sb';
 
@@ -2765,6 +2769,14 @@
     return bottomPlate?.getAttribute('data-deciding') === 'true';
   }
 
+  // True when the opponent is the one deciding (their plate, or a "Waiting" card not aimed at you).
+  function hasPendingOppAction() {
+    if (document.querySelector(SIDEBOARD_SELECTOR)) return false;
+    const { topPlate } = getRailPlates();
+    if (topPlate?.getAttribute('data-deciding') === 'true') return true;
+    return isElementShown(document.querySelector('[data-upkeep-waiting="true"]:not([data-upkeep-waiting-self="true"])'));
+  }
+
   // Pure attribute toggles on <html>: every highlight is CSS (pseudo-elements on <html> or styles
   // on existing nodes), so no DOM nodes are added and the MutationObserver is never re-triggered.
   function syncPriorityHighlight() {
@@ -2775,20 +2787,32 @@
     const next = on ? 'true' : 'false';
     if (root.dataset.upkeepMyAction !== next) root.dataset.upkeepMyAction = next;
 
-    // The battlefield vignette is a fixed layer on <html> sized to the main column, so the
-    // board's own positioning is never touched.
-    if (on && (mode === 'board' || mode === 'panel-board')) {
-      const rect = document.querySelector('.wr-main-col')?.getBoundingClientRect();
-      if (rect) {
-        const vars = {
-          '--upkeep-board-left': `${Math.round(rect.left)}px`,
-          '--upkeep-board-top': `${Math.round(rect.top)}px`,
-          '--upkeep-board-width': `${Math.round(rect.width)}px`,
-          '--upkeep-board-height': `${Math.round(rect.height)}px`,
-        };
-        for (const [k, v] of Object.entries(vars)) {
-          if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v);
-        }
+    // The battlefield vignette is a fixed layer on <html> sized to its target (the main column, or
+    // the half of whoever has priority), so the board's own positioning is never touched.
+    const halfMode = mode === 'half' || mode === 'half-panel';
+    const owner = on ? 'me' : halfMode && hasPendingOppAction() ? 'opp' : '';
+    let target = null;
+    if (owner && halfMode) {
+      const half = `[data-half="${owner === 'me' ? 'self' : 'opp'}"]`;
+      target = document.querySelector(`.wr-main-col ${half}`) || document.querySelector(half);
+    } else if (on && (mode === 'board' || mode === 'panel-board')) {
+      target = document.querySelector('.wr-main-col');
+    }
+    const vignette = target ? owner : '';
+    if ((root.dataset.upkeepVignette || '') !== vignette) {
+      if (vignette) root.dataset.upkeepVignette = vignette;
+      else delete root.dataset.upkeepVignette;
+    }
+    if (target) {
+      const rect = target.getBoundingClientRect();
+      const vars = {
+        '--upkeep-board-left': `${Math.round(rect.left)}px`,
+        '--upkeep-board-top': `${Math.round(rect.top)}px`,
+        '--upkeep-board-width': `${Math.round(rect.width)}px`,
+        '--upkeep-board-height': `${Math.round(rect.height)}px`,
+      };
+      for (const [k, v] of Object.entries(vars)) {
+        if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v);
       }
     }
   }
@@ -3430,6 +3454,7 @@
     delete root.dataset.upkeepMtgoTurns;
     delete root.dataset.upkeepMyAction;
     delete root.dataset.upkeepPriorityHl;
+    delete root.dataset.upkeepVignette;
     delete root.dataset.upkeepColorblind;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;

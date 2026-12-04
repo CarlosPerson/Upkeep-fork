@@ -949,7 +949,7 @@
         graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
-        priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'off'].includes(saved.priorityHighlight)
+        priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'].includes(saved.priorityHighlight)
           ? saved.priorityHighlight
           : 'panel',
         colors: mergedColors,
