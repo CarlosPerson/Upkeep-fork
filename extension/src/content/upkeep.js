@@ -2231,6 +2231,10 @@
         })
       : allDisplayCards;
 
+    // Follow new cards (appended at the bottom) only when the list is already scrolled to the
+    // bottom, so browsing older cards is never interrupted by a re-render.
+    const stickToBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <= 4;
+
     listEl.replaceChildren();
 
     if (count === 0) {
@@ -2322,6 +2326,8 @@
         listEl.appendChild(row);
       }
     }
+
+    if (stickToBottom) listEl.scrollTop = listEl.scrollHeight;
 
     const needsAuthoritativeSync =
       count > 0 &&
