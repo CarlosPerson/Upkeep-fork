@@ -144,7 +144,27 @@
   let activeColorKey = null;
   let editorHsv = { h: 0, s: 0.5, v: 0.5 };
   let activeTab = 'settings';
-  const GITHUB_ISSUES_NEW_URL = 'https://github.com/LPauzies/Upkeep/issues/new';
+  const GITHUB_REPO_OWNER = 'LPauzies';
+  const GITHUB_REPO_NAME = 'Upkeep';
+  const GITHUB_ISSUES_NEW_URL = `https://github.com/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/issues/new`;
+  const GITHUB_CONTRIBUTORS_API_URL = `https://api.github.com/repos/${GITHUB_REPO_OWNER}/${GITHUB_REPO_NAME}/contributors?per_page=30`;
+  const CONTRIBUTORS_CACHE_KEY = 'upkeep_contributors_cache_v1';
+  const CONTRIBUTORS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+  const DEFAULT_CONTRIBUTORS = [
+    {
+      login: 'LPauzies',
+      htmlUrl: 'https://github.com/LPauzies',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/26601532?v=4',
+      contributions: 37,
+    },
+    {
+      login: 'CarlosPerson',
+      htmlUrl: 'https://github.com/CarlosPerson',
+      avatarUrl: 'https://avatars.githubusercontent.com/u/1760653?v=4',
+      contributions: 3,
+    },
+  ];
+  let contributorsLoaded = false;
   // Public HTTPS URL of the Cloudflare Worker GitHub Issues + Discord relay (can be overridden via UPKEEP_BUG_REPORT_URL).
   const BUG_REPORT_ENDPOINT = 'https://upkeep-github-issues.lucas-pauzies.workers.dev';
 
@@ -634,6 +654,169 @@
     el.hidden = false;
   }
 
+  const IGNORED_CONTRIBUTOR_LOGINS = new Set([
+    'claude',
+    'claude-code',
+    'anthropic-claude',
+    'copilot',
+    'dependabot',
+    'renovate',
+    'github-actions',
+  ]);
+
+  function sanitizeContributorEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const login = String(raw.login || '').trim();
+    const lower = login.toLowerCase();
+    if (
+      !login ||
+      raw.type === 'Bot' ||
+      /\[bot\]$/i.test(login) ||
+      IGNORED_CONTRIBUTOR_LOGINS.has(lower) ||
+      lower.startsWith('claude-') ||
+      lower.includes('claude[bot]')
+    ) {
+      return null;
+    }
+
+    let htmlUrl = `https://github.com/${encodeURIComponent(login)}`;
+    try {
+      const parsed = new URL(String(raw.htmlUrl || raw.html_url || htmlUrl));
+      if (parsed.protocol === 'https:' && parsed.hostname === 'github.com') {
+        htmlUrl = parsed.toString();
+      }
+    } catch (_) {}
+
+    let avatarUrl = '';
+    const rawAvatar = String(raw.avatarUrl || raw.avatar_url || '').trim();
+    if (rawAvatar) {
+      try {
+        const parsed = new URL(rawAvatar);
+        if (parsed.protocol === 'https:' && parsed.hostname === 'avatars.githubusercontent.com') {
+          avatarUrl = parsed.toString();
+        }
+      } catch (_) {}
+    }
+
+    const countNum = Number(raw.contributions);
+    const contributions = Number.isFinite(countNum) && countNum > 0 ? Math.round(countNum) : 0;
+
+    return { login, htmlUrl, avatarUrl, contributions };
+  }
+
+  function getInitials(login) {
+    const clean = String(login || '').replace(/[^a-zA-Z0-9]/g, '');
+    if (!clean) return 'UP';
+    const uppers = clean.match(/[A-Z]/g);
+    if (uppers && uppers.length >= 2) return (uppers[0] + uppers[1]).slice(0, 2);
+    return clean.slice(0, 2).toUpperCase();
+  }
+
+  function renderContributorsList(list) {
+    const grid = document.getElementById('contributors-grid');
+    const countEl = document.getElementById('contributors-count');
+    if (!grid) return;
+
+    const clean = (Array.isArray(list) ? list : [])
+      .map(sanitizeContributorEntry)
+      .filter(Boolean);
+    const entries = clean.length > 0 ? clean : DEFAULT_CONTRIBUTORS;
+
+    if (countEl) {
+      countEl.textContent = `${entries.length} on GitHub ↗`;
+    }
+
+    grid.replaceChildren();
+    entries.forEach((entry) => {
+      const link = document.createElement('a');
+      link.className = 'contributor-avatar-link';
+      link.href = entry.htmlUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.dataset.login = entry.login;
+
+      const isCreator = entry.login.toLowerCase() === GITHUB_REPO_OWNER.toLowerCase();
+      const details = [];
+      if (isCreator) details.push('Creator');
+      if (entry.contributions > 0) {
+        details.push(`${entry.contributions} ${entry.contributions === 1 ? 'commit' : 'commits'}`);
+      }
+      const label = details.length > 0 ? `@${entry.login} (${details.join(' · ')})` : `@${entry.login}`;
+      link.title = label;
+      link.setAttribute('aria-label', label);
+
+      const fallback = document.createElement('span');
+      fallback.className = 'contributor-avatar-fallback';
+      fallback.textContent = getInitials(entry.login);
+
+      if (entry.avatarUrl) {
+        const img = document.createElement('img');
+        img.className = 'contributor-avatar';
+        img.src = entry.avatarUrl;
+        img.alt = `@${entry.login}`;
+        img.width = 32;
+        img.height = 32;
+        img.loading = 'lazy';
+        img.addEventListener('error', () => {
+          img.remove();
+          link.appendChild(fallback);
+        });
+        link.appendChild(img);
+      } else {
+        link.appendChild(fallback);
+      }
+
+      grid.appendChild(link);
+    });
+  }
+
+  async function loadContributors() {
+    if (contributorsLoaded) return;
+    contributorsLoaded = true;
+
+    // 1. Render baked-in list immediately for zero delay
+    renderContributorsList(DEFAULT_CONTRIBUTORS);
+
+    // 2. Check cached live list in local storage
+    let cached = null;
+    try {
+      const res = await extApi?.storage?.local?.get?.(CONTRIBUTORS_CACHE_KEY);
+      cached = res?.[CONTRIBUTORS_CACHE_KEY] || null;
+    } catch (_) {}
+
+    if (cached && Array.isArray(cached.items) && cached.items.length > 0) {
+      renderContributorsList(cached.items);
+      if (Date.now() - Number(cached.ts || 0) < CONTRIBUTORS_CACHE_TTL_MS) {
+        return;
+      }
+    }
+
+    // 3. Refresh silently from GitHub API so future contributors appear automatically
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(GITHUB_CONTRIBUTORS_API_URL, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!Array.isArray(data)) return;
+      const items = data.map(sanitizeContributorEntry).filter(Boolean);
+      if (items.length > 0) {
+        renderContributorsList(items);
+        try {
+          await extApi?.storage?.local?.set?.({
+            [CONTRIBUTORS_CACHE_KEY]: { ts: Date.now(), items },
+          });
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Offline or rate-limited: baked-in / cached list stays visible
+    }
+  }
+
   function setActiveTab(tabId) {
     activeTab = tabId === 'bug' ? 'bug' : 'settings';
     const isBug = activeTab === 'bug';
@@ -691,6 +874,7 @@
   function setupTabsAndBugReporter() {
     document.getElementById('tab-settings')?.addEventListener('click', () => setActiveTab('settings'));
     document.getElementById('tab-bug')?.addEventListener('click', () => setActiveTab('bug'));
+    loadContributors();
 
     const form = document.getElementById('bug-report-form');
     const typeBugBtn = document.getElementById('bug-type-bug');

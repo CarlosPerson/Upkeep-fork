@@ -3562,6 +3562,10 @@
       '--upkeep-log-top',
       '--upkeep-log-width',
       '--upkeep-log-height',
+      '--upkeep-board-left',
+      '--upkeep-board-top',
+      '--upkeep-board-width',
+      '--upkeep-board-height',
       '--upkeep-bf-self-my-turn',
       '--upkeep-bf-opp-my-turn',
       '--upkeep-bf-self-opp-turn',
@@ -3672,6 +3676,13 @@
     root.dataset.upkeepCompactH = compactH ? 'true' : 'false';
   }
 
+  function suppressPriorityHighlightInSpectate() {
+    if (!isSpectateRoute()) return;
+    const root = document.documentElement;
+    if (root.dataset.upkeepMyAction !== 'false') root.dataset.upkeepMyAction = 'false';
+    if (root.dataset.upkeepVignette) delete root.dataset.upkeepVignette;
+  }
+
   function runSync() {
     syncRaf = 0;
     resetGameStateIfChanged();
@@ -3698,6 +3709,7 @@
     syncGameNoticesPosition();
     trackOpenPopoutStates();
     processPendingAutoPopouts();
+    suppressPriorityHighlightInSpectate();
   }
 
   function scheduleSync() {

@@ -2919,6 +2919,17 @@ html[data-upkeep-active="true"][data-upkeep-compact-right="true"] .upkeep-gy-lis
   min-height: 76px;
 }
 
+/* Keep priority highlight layer strictly below Upkeep overlays (timeline 32, notices 34,
+   floating graveyard 36, zone pop-outs / stack 37, decision box 38) and disabled in spectate. */
+html[data-upkeep-active="true"][data-upkeep-priority-hl] {
+  --upkeep-priority-layer-z: 24;
+}
+
+html[data-upkeep-active="true"][data-upkeep-spectate="true"]::before,
+html[data-upkeep-active="true"][data-upkeep-spectate="true"]::after {
+  display: none !important;
+}
+
 /* ============================================================================
  * 9. SILENT NATIVE GRAVEYARD PEEK (ZERO MODAL FLICKER)
  * ============================================================================ */
