@@ -75,6 +75,8 @@
       lifeNormal: '#f4f6fa',
       targetBar: '#f5d076',
       undoButton: '#e5484d',
+      priorityMe: '#ffc83d',
+      priorityOpp: '#6ea8f0',
     },
     deuteranopia: {
       bfSelfMyTurn: '#221d11',
@@ -87,6 +89,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#f0e442',
       undoButton: '#d55e00',
+      priorityMe: '#f0e442',
+      priorityOpp: '#56b4e9',
     },
     tritanopia: {
       bfSelfMyTurn: '#241419',
@@ -99,6 +103,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#ffd6e7',
       undoButton: '#ff4d6d',
+      priorityMe: '#ff99c8',
+      priorityOpp: '#00c2b2',
     },
     'high-contrast': {
       bfSelfMyTurn: '#1e2636',
@@ -111,6 +117,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#ffffff',
       undoButton: '#ff5a5f',
+      priorityMe: '#ffd166',
+      priorityOpp: '#7ce8ff',
     },
   };
 
@@ -170,6 +178,8 @@
         { key: 'lifeNormal', label: 'Life Total (> 5 PV)', hint: 'Player & opponent life color outside the critical red zone' },
         { key: 'targetBar', label: 'Target Selection Bar', hint: 'Counter & prompt color (e.g. 0/1 — NEED 1 MORE)' },
         { key: 'undoButton', label: 'Undo Button', hint: 'Accent color for the Undo button in the Decision box (default red)' },
+        { key: 'priorityMe', label: 'Your Priority Color', hint: 'Highlight color for your priority cues, phase bar tint & movable Priority HUD' },
+        { key: 'priorityOpp', label: 'Opponent Priority Color', hint: 'Highlight color for opponent priority side, phase bar tint & movable Priority HUD' },
       ],
     },
   ];

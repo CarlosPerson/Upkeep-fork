@@ -836,6 +836,7 @@ html[data-upkeep-active="true"] [data-zone="decision-surface"] .wr-ds-body {
   justify-content: flex-start !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
+  scrollbar-gutter: stable !important;
   box-sizing: border-box !important;
   scrollbar-width: thin !important;
   scrollbar-color: rgba(201, 164, 92, 0.35) transparent !important;
@@ -2962,7 +2963,7 @@ html[data-upkeep-peeking-gy="true"] [data-state="open"][aria-hidden="true"] {
    Mode: html[data-upkeep-priority-hl]. Static on purpose (no animation, no large
    brightness swings). Colour/width: --upkeep-priority-frame-*. */
 html[data-upkeep-active="true"] {
-  --upkeep-priority-frame-color: #ffc83d;
+  --upkeep-priority-frame-color: var(--upkeep-priority-me, #ffc83d);
   --upkeep-priority-frame-width: 5px;
   /* Above the board (Endstep tiles use z 10-20) but below floating windows (z 40-50), menus,
      dialogs and card previews (z 9998-9999) and Upkeep's card zoom (z 9500). */
@@ -2998,9 +2999,9 @@ html[data-upkeep-active="true"][data-upkeep-priority-hl="half-panel"][data-upkee
 
 /* Battlefield: inset vignette on a fixed layer matching its target (geometry set from JS):
    the main column (board modes) or the half of whoever has priority (half modes, data-upkeep-vignette
-   = me | opp). The opponent's side uses their phase-stop colour so the two sides read apart. */
+   = me | opp). Uses the user's customizable Your Priority & Opp Priority colors. */
 html[data-upkeep-active="true"][data-upkeep-vignette]::before {
-  --upkeep-vignette-color: var(--upkeep-priority-frame-color);
+  --upkeep-vignette-color: var(--upkeep-priority-me, #ffc83d);
   content: '';
   position: fixed;
   left: var(--upkeep-board-left, 0);
@@ -3015,5 +3016,251 @@ html[data-upkeep-active="true"][data-upkeep-vignette]::before {
 }
 
 html[data-upkeep-active="true"][data-upkeep-vignette="opp"]::before {
-  --upkeep-vignette-color: var(--upkeep-phase-stop-opp, #6ea8f0);
+  --upkeep-vignette-color: var(--upkeep-priority-opp, #6ea8f0);
 }
+
+/* ============================================================================
+ * 12. PRIORITY-COLORED TURNS & PHASES BAR + MOVABLE PRIORITY & TIMER HUD (ISSUE #20)
+ * ============================================================================ */
+
+/* Priority-tinted midline & right-rail turns/phases bar (driven by data-upkeep-priority-bar + owner) */
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="me"] .wr-pb-rail {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 20%, #0f141e) 0%,
+    color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 12%, #0f141e) 50%,
+    color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 20%, #0f141e) 100%
+  ) !important;
+  border-top-color: var(--upkeep-priority-me, #ffc83d) !important;
+  border-bottom-color: var(--upkeep-priority-me, #ffc83d) !important;
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 22%, transparent) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="opp"] .wr-pb-rail {
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 18%, #0f141e) 0%,
+    color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 10%, #0f141e) 50%,
+    color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 18%, #0f141e) 100%
+  ) !important;
+  border-top-color: color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 85%, transparent) !important;
+  border-bottom-color: color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 85%, transparent) !important;
+  box-shadow: inset 0 0 16px color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 18%, transparent) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="me"] .wr-pb-rail .wr-pb--current {
+  background: color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 24%, #182030) !important;
+  border-color: color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 72%, transparent) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="opp"] .wr-pb-rail .wr-pb--current {
+  background: color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 20%, #182030) !important;
+  border-color: color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 68%, transparent) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="me"] aside.wr-rail-right .wr-phase-bar--vertical {
+  border-bottom-color: var(--upkeep-priority-me, #ffc83d) !important;
+  box-shadow: inset 0 2px 0 var(--upkeep-priority-me, #ffc83d) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="opp"] aside.wr-rail-right .wr-phase-bar--vertical {
+  border-bottom-color: var(--upkeep-priority-opp, #6ea8f0) !important;
+  box-shadow: inset 0 2px 0 var(--upkeep-priority-opp, #6ea8f0) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="me"] aside.wr-rail-right .wr-priority-badge {
+  border-color: var(--upkeep-priority-me, #ffc83d) !important;
+  background: color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 18%, #141923) !important;
+  color: var(--upkeep-priority-me, #ffc83d) !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-priority-owner="opp"] aside.wr-rail-right .wr-priority-badge {
+  border-color: var(--upkeep-priority-opp, #6ea8f0) !important;
+  background: color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 16%, #141923) !important;
+  color: var(--upkeep-priority-opp, #6ea8f0) !important;
+}
+
+/* Movable Floating Priority & Timer HUD (#upkeep-priority-hud) */
+#upkeep-priority-hud {
+  --phud-accent: var(--upkeep-border-strong, rgba(244, 246, 250, 0.24));
+  position: fixed;
+  z-index: 37;
+  min-width: 216px;
+  max-width: 290px;
+  background: rgba(16, 21, 31, 0.95);
+  border: 1px solid var(--phud-accent);
+  border-top: 3px solid var(--phud-accent);
+  border-radius: 0;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58);
+  font-family: var(--upkeep-font-sans, 'Inter', system-ui, sans-serif);
+  color: var(--upkeep-text-primary, #f4f6fa);
+  user-select: none;
+  cursor: grab;
+  box-sizing: border-box;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+#upkeep-priority-hud[data-dragging="true"] {
+  cursor: grabbing;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
+}
+
+#upkeep-priority-hud[data-owner="me"] {
+  --phud-accent: var(--upkeep-priority-me, #ffc83d);
+  background: color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 12%, rgba(16, 21, 31, 0.96));
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.6),
+    inset 0 0 18px color-mix(in srgb, var(--upkeep-priority-me, #ffc83d) 16%, transparent);
+}
+
+#upkeep-priority-hud[data-owner="opp"] {
+  --phud-accent: var(--upkeep-priority-opp, #6ea8f0);
+  background: color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 9%, rgba(16, 21, 31, 0.95));
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.58),
+    inset 0 0 14px color-mix(in srgb, var(--upkeep-priority-opp, #6ea8f0) 12%, transparent);
+}
+
+.upkeep-phud-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: rgba(10, 14, 21, 0.55);
+  border-bottom: 1px solid rgba(244, 246, 250, 0.08);
+}
+
+.upkeep-phud-grip {
+  font-size: 10px;
+  letter-spacing: -1px;
+  color: rgba(244, 246, 250, 0.35);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.upkeep-phud-pip {
+  width: 7px;
+  height: 7px;
+  background: var(--phud-accent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--phud-accent) 75%, transparent);
+  flex-shrink: 0;
+}
+
+.upkeep-phud-status {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--phud-accent);
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#upkeep-priority-hud[data-owner="idle"] .upkeep-phud-status {
+  color: var(--upkeep-text-secondary, #aebad0);
+}
+
+.upkeep-phud-phase {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f4f6fa;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(244, 246, 250, 0.14);
+  padding: 2px 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.upkeep-phud-close {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(244, 246, 250, 0.55);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.upkeep-phud-close:hover {
+  color: #ffffff;
+  border-color: rgba(244, 246, 250, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.upkeep-phud-prompt {
+  padding: 5px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e6edf8;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.upkeep-phud-timers {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  padding: 5px 8px 7px;
+  border-top: 1px solid rgba(244, 246, 250, 0.07);
+}
+
+.upkeep-phud-clock {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  background: rgba(11, 15, 23, 0.72);
+  border: 1px solid rgba(244, 246, 250, 0.1);
+}
+
+.upkeep-phud-clock[data-running="true"] {
+  border-color: color-mix(in srgb, var(--phud-accent) 75%, transparent);
+  background: color-mix(in srgb, var(--phud-accent) 14%, rgba(11, 15, 23, 0.85));
+}
+
+.upkeep-phud-clock[data-low="true"] {
+  border-color: rgba(229, 72, 77, 0.85);
+  background: rgba(229, 72, 77, 0.18);
+}
+
+.upkeep-phud-clock-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--upkeep-text-muted, #8e9bb2);
+}
+
+.upkeep-phud-clock-val {
+  font-family: var(--upkeep-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #f4f6fa;
+}
+
+.upkeep-phud-clock[data-running="true"] .upkeep-phud-clock-val {
+  color: var(--phud-accent);
+}
+
+.upkeep-phud-clock[data-low="true"] .upkeep-phud-clock-val {
+  color: #ff6b70;
+}
+

@@ -34,6 +34,8 @@
       lifeNormal: '#f4f6fa',
       targetBar: '#f5d076',
       undoButton: '#e5484d',
+      priorityMe: '#ffc83d',
+      priorityOpp: '#6ea8f0',
     },
     deuteranopia: {
       bfSelfMyTurn: '#221d11',
@@ -46,6 +48,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#f0e442',
       undoButton: '#d55e00',
+      priorityMe: '#f0e442',
+      priorityOpp: '#56b4e9',
     },
     tritanopia: {
       bfSelfMyTurn: '#241419',
@@ -58,6 +62,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#ffd6e7',
       undoButton: '#ff4d6d',
+      priorityMe: '#ff99c8',
+      priorityOpp: '#00c2b2',
     },
     'high-contrast': {
       bfSelfMyTurn: '#1e2636',
@@ -70,6 +76,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#ffffff',
       undoButton: '#ff5a5f',
+      priorityMe: '#ffd166',
+      priorityOpp: '#7ce8ff',
     },
   };
 
@@ -84,6 +92,8 @@
     { key: 'lifeNormal', label: 'Life (>5 PV)', title: 'Life total outside red zone (> 5 PV)', group: 'accent' },
     { key: 'targetBar', label: 'Target Bar', title: 'Target counter & prompt highlight', group: 'accent' },
     { key: 'undoButton', label: 'Undo Button', title: 'Undo button color in Decision box (default red)', group: 'accent' },
+    { key: 'priorityMe', label: 'Your Priority', title: 'Color for your priority highlights, phase bar tint & floating HUD', group: 'accent' },
+    { key: 'priorityOpp', label: 'Opp Priority', title: 'Color for opponent priority side, phase bar tint & floating HUD', group: 'accent' },
   ];
 
   const SWATCH_PALETTES = {
@@ -131,6 +141,8 @@
     graveyardGroupDuplicates: false,
     perPlayerTurnCounter: true,
     priorityHighlight: 'panel',
+    priorityPhaseBar: false,
+    floatingPriorityHud: false,
     colors: { ...COLOR_PRESETS.none },
     windowPersistence: structuredClone(DEFAULT_WINDOW_PERSISTENCE),
   };
@@ -610,6 +622,7 @@
       `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}`,
       `gy=${current.graveyardLayout === 'grid' ? 'grid' : 'stacked'}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}`,
       `mtgoTurns=${Boolean(current.perPlayerTurnCounter)}`,
+      `prio=${current.priorityHighlight || 'panel'}${current.priorityPhaseBar ? '+bar' : ''}${current.floatingPriorityHud ? '+hud' : ''}`,
       `palette=${current.colorblindMode || 'none'}`,
     ];
     return {
@@ -1136,6 +1149,8 @@
         priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'].includes(saved.priorityHighlight)
           ? saved.priorityHighlight
           : 'panel',
+        priorityPhaseBar: Boolean(saved.priorityPhaseBar),
+        floatingPriorityHud: Boolean(saved.floatingPriorityHud),
         colors: mergedColors,
         windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       };
@@ -1163,6 +1178,8 @@
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
     bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
     bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
+    bindCheck('toggle-priority-bar', 'priorityPhaseBar');
+    bindCheck('toggle-priority-hud', 'floatingPriorityHud');
 
     const priorityHlSelect = document.getElementById('select-priority-highlight');
     if (priorityHlSelect) {

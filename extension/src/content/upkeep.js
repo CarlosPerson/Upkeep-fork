@@ -106,6 +106,8 @@
       lifeNormal: '#f4f6fa',
       targetBar: '#f5d076',
       undoButton: '#e5484d',
+      priorityMe: '#ffc83d',
+      priorityOpp: '#6ea8f0',
     },
     deuteranopia: {
       bfSelfMyTurn: '#221d11',
@@ -118,6 +120,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#f0e442',
       undoButton: '#d55e00',
+      priorityMe: '#f0e442',
+      priorityOpp: '#56b4e9',
     },
     tritanopia: {
       bfSelfMyTurn: '#241419',
@@ -130,6 +134,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#ffd6e7',
       undoButton: '#ff4d6d',
+      priorityMe: '#ff99c8',
+      priorityOpp: '#00c2b2',
     },
     'high-contrast': {
       bfSelfMyTurn: '#1e2636',
@@ -142,6 +148,8 @@
       lifeNormal: '#ffffff',
       targetBar: '#ffffff',
       undoButton: '#ff5a5f',
+      priorityMe: '#ffd166',
+      priorityOpp: '#7ce8ff',
     },
   };
 
@@ -162,6 +170,8 @@
     // Cue while you have priority / a pending decision: 'frame' | 'panel' | 'board' | 'panel-board' | 'off',
     // or 'half' / 'half-panel': highlight the battlefield half of whoever has priority (+ your decision panel).
     priorityHighlight: 'panel',
+    priorityPhaseBar: false, // Tint midline & right-rail turns/phases bar by who holds priority
+    floatingPriorityHud: false, // Movable floating Priority & Timer HUD window
     perPlayerTurnCounter: true, // MTGO-style per-player turn count (P1 T1, P2 T1, P1 T2...)
     colors: { ...COLOR_PRESETS.none },
     logsWidth: 278,
@@ -277,6 +287,11 @@
   let syncRaf = 0;
   let cachedAutoPassHeight = 32;
   let lastValidLogGeom = null;
+  let lastDecisionFingerprint = '';
+  let lastDecisionStableHeight = 0;
+  let userClosedPriorityHud = false;
+  let priorityHudPos = null;
+  const PRIORITY_HUD_POS_KEY = 'upkeep_priority_hud_pos_v1';
   let tooltipAnchorEl = null;
   let tooltipShowTimer = null;
   let tooltipGlobalListenersBound = false;
@@ -617,6 +632,8 @@
       priorityHighlight: PRIORITY_HIGHLIGHT_MODES.includes(saved.priorityHighlight)
         ? saved.priorityHighlight
         : 'panel',
+      priorityPhaseBar: Boolean(saved.priorityPhaseBar),
+      floatingPriorityHud: Boolean(saved.floatingPriorityHud),
       colors: mergedColors,
       windowPersistence: mergeWindowPersistence(saved.windowPersistence),
       shortcuts: { ...DEFAULT_CONFIG.shortcuts, ...(saved.shortcuts || {}) },
@@ -2877,14 +2894,23 @@
     const root = document.documentElement;
     const mode = config.priorityHighlight;
     if (root.dataset.upkeepPriorityHl !== mode) root.dataset.upkeepPriorityHl = mode;
-    const on = mode !== 'off' && hasPendingSelfAction();
+
+    const myAction = hasPendingSelfAction();
+    const oppAction = !myAction && hasPendingOppAction();
+    const priorityOwner = myAction ? 'me' : oppAction ? 'opp' : '';
+    if ((root.dataset.upkeepPriorityOwner || '') !== priorityOwner) {
+      if (priorityOwner) root.dataset.upkeepPriorityOwner = priorityOwner;
+      else delete root.dataset.upkeepPriorityOwner;
+    }
+
+    const on = mode !== 'off' && myAction;
     const next = on ? 'true' : 'false';
     if (root.dataset.upkeepMyAction !== next) root.dataset.upkeepMyAction = next;
 
     // The battlefield vignette is a fixed layer on <html> sized to its target (the main column, or
     // the half of whoever has priority), so the board's own positioning is never touched.
     const halfMode = mode === 'half' || mode === 'half-panel';
-    const owner = on ? 'me' : halfMode && hasPendingOppAction() ? 'opp' : '';
+    const owner = on ? 'me' : halfMode && oppAction ? 'opp' : '';
     let target = null;
     if (owner && halfMode) {
       const half = `[data-half="${owner === 'me' ? 'self' : 'opp'}"]`;
@@ -2908,6 +2934,377 @@
       for (const [k, v] of Object.entries(vars)) {
         if (root.style.getPropertyValue(k) !== v) root.style.setProperty(k, v);
       }
+    }
+  }
+
+  function loadPriorityHudPosition() {
+    if (priorityHudPos) return priorityHudPos;
+    try {
+      const raw = window.localStorage.getItem(PRIORITY_HUD_POS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Number.isFinite(parsed?.left) && Number.isFinite(parsed?.top)) {
+          priorityHudPos = { left: Math.round(parsed.left), top: Math.round(parsed.top) };
+          return priorityHudPos;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function savePriorityHudPosition(left, top) {
+    priorityHudPos = { left: Math.round(left), top: Math.round(top) };
+    try {
+      window.localStorage.setItem(PRIORITY_HUD_POS_KEY, JSON.stringify(priorityHudPos));
+    } catch (_) {}
+  }
+
+  function clampPriorityHudToViewport(hud, left, top) {
+    const w = Math.max(210, Math.round(hud.getBoundingClientRect().width || 244));
+    const h = Math.max(54, Math.round(hud.getBoundingClientRect().height || 84));
+    const maxL = Math.max(8, window.innerWidth - w - 8);
+    const maxT = Math.max(8, window.innerHeight - h - 8);
+    return {
+      left: Math.max(8, Math.min(maxL, Math.round(left))),
+      top: Math.max(8, Math.min(maxT, Math.round(top))),
+    };
+  }
+
+  function mountPriorityHud() {
+    let hud = document.getElementById('upkeep-priority-hud');
+    if (hud) return hud;
+
+    hud = document.createElement('section');
+    hud.id = 'upkeep-priority-hud';
+    hud.setAttribute('role', 'region');
+    hud.setAttribute('aria-label', 'Upkeep Priority and Timer');
+    hud.dataset.owner = 'idle';
+
+    const header = document.createElement('div');
+    header.className = 'upkeep-phud-header';
+
+    const grip = document.createElement('span');
+    grip.className = 'upkeep-phud-grip';
+    grip.textContent = '⋮⋮';
+    grip.setAttribute('aria-hidden', 'true');
+
+    const pip = document.createElement('span');
+    pip.className = 'upkeep-phud-pip';
+    pip.setAttribute('aria-hidden', 'true');
+
+    const statusLabel = document.createElement('span');
+    statusLabel.className = 'upkeep-phud-status';
+    statusLabel.textContent = 'WAITING';
+
+    const phaseChip = document.createElement('span');
+    phaseChip.className = 'upkeep-phud-phase';
+    phaseChip.textContent = '';
+    phaseChip.hidden = true;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'upkeep-phud-close';
+    closeBtn.textContent = '×';
+    closeBtn.title = 'Hide Priority HUD for this match';
+    closeBtn.setAttribute('aria-label', 'Hide Priority HUD');
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      userClosedPriorityHud = true;
+      hud.remove();
+    });
+
+    header.append(grip, pip, statusLabel, phaseChip, closeBtn);
+
+    const promptRow = document.createElement('div');
+    promptRow.className = 'upkeep-phud-prompt';
+    promptRow.hidden = true;
+
+    const timersRow = document.createElement('div');
+    timersRow.className = 'upkeep-phud-timers';
+    timersRow.hidden = true;
+
+    const makeClockCell = (cls, labelText) => {
+      const cell = document.createElement('div');
+      cell.className = `upkeep-phud-clock ${cls}`;
+      const lbl = document.createElement('span');
+      lbl.className = 'upkeep-phud-clock-label';
+      lbl.textContent = labelText;
+      const val = document.createElement('span');
+      val.className = 'upkeep-phud-clock-val';
+      val.textContent = '--:--';
+      cell.append(lbl, val);
+      return cell;
+    };
+
+    const meClock = makeClockCell('upkeep-phud-clock--me', 'YOU');
+    const oppClock = makeClockCell('upkeep-phud-clock--opp', 'OPP');
+    const idleClock = makeClockCell('upkeep-phud-clock--idle', 'ACT');
+    idleClock.hidden = true;
+    timersRow.append(meClock, oppClock, idleClock);
+
+    hud.append(header, promptRow, timersRow);
+    document.body.appendChild(hud);
+
+    // Position initially near top-center of battlefield (or saved dragged position)
+    const saved = loadPriorityHudPosition();
+    if (saved) {
+      const clamped = clampPriorityHudToViewport(hud, saved.left, saved.top);
+      hud.style.left = `${clamped.left}px`;
+      hud.style.top = `${clamped.top}px`;
+    } else {
+      const mainCol = document.querySelector('.wr-main-col');
+      const rect = mainCol?.getBoundingClientRect();
+      const defaultLeft = rect && rect.width > 240
+        ? rect.left + Math.round((rect.width - 244) / 2)
+        : Math.round((window.innerWidth - 244) / 2);
+      const defaultTop = rect && rect.height > 120 ? rect.top + 14 : 18;
+      const clamped = clampPriorityHudToViewport(hud, defaultLeft, defaultTop);
+      hud.style.left = `${clamped.left}px`;
+      hud.style.top = `${clamped.top}px`;
+    }
+
+    // Smooth pointer-drag anywhere on the HUD except close button
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let originLeft = 0;
+    let originTop = 0;
+    let lastLeft = 0;
+    let lastTop = 0;
+
+    const onPointerMove = (e) => {
+      if (!dragging) return;
+      const next = clampPriorityHudToViewport(hud, originLeft + (e.clientX - startX), originTop + (e.clientY - startY));
+      lastLeft = next.left;
+      lastTop = next.top;
+      hud.style.left = `${next.left}px`;
+      hud.style.top = `${next.top}px`;
+    };
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      delete hud.dataset.dragging;
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+      try {
+        hud.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      savePriorityHudPosition(lastLeft, lastTop);
+    };
+
+    hud.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target?.closest?.('button')) return;
+      dragging = true;
+      hud.dataset.dragging = 'true';
+      const rect = hud.getBoundingClientRect();
+      startX = e.clientX;
+      startY = e.clientY;
+      originLeft = rect.left;
+      originTop = rect.top;
+      lastLeft = rect.left;
+      lastTop = rect.top;
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
+      try {
+        hud.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      e.preventDefault();
+    });
+
+    return hud;
+  }
+
+  function syncPriorityHud() {
+    const existing = document.getElementById('upkeep-priority-hud');
+    if (!config.enabled || !config.floatingPriorityHud || !isGameRoute() || isSpectateRoute() || userClosedPriorityHud) {
+      if (existing) existing.remove();
+      return;
+    }
+
+    const hud = mountPriorityHud();
+    const owner = document.documentElement.dataset.upkeepPriorityOwner || 'idle';
+    if (hud.dataset.owner !== owner) hud.dataset.owner = owner;
+
+    const statusEl = hud.querySelector('.upkeep-phud-status');
+    const nextStatus = owner === 'me' ? 'YOUR PRIORITY' : owner === 'opp' ? 'OPP PRIORITY' : 'WAITING';
+    if (statusEl && statusEl.textContent !== nextStatus) statusEl.textContent = nextStatus;
+
+    // Active phase chip from Endstep's phase bar
+    const phaseEl = hud.querySelector('.upkeep-phud-phase');
+    const currentStep = document.querySelector('.wr-pb--current .wr-pb-now-name, .wr-pb--current .wr-pb-label');
+    const phaseText = (currentStep?.textContent || '').replace(/\s+/g, ' ').trim();
+    if (phaseEl) {
+      if (phaseText) {
+        if (phaseEl.textContent !== phaseText) phaseEl.textContent = phaseText;
+        phaseEl.hidden = false;
+      } else {
+        phaseEl.hidden = true;
+      }
+    }
+
+    // Active prompt summary line
+    const promptEl = hud.querySelector('.upkeep-phud-prompt');
+    if (promptEl) {
+      let promptText = '';
+      if (owner === 'me') {
+        const surface = document.querySelector(
+          'aside.wr-rail-left [data-zone="decision-surface"]:not([role="status"]):not([data-upkeep-waiting="true"])'
+        );
+        const title = (surface?.querySelector('.wr-ds-title')?.textContent || '').replace(/\s+/g, ' ').trim();
+        const msg = (surface?.querySelector('.wr-ds-message')?.textContent || '').replace(/\s+/g, ' ').trim();
+        promptText = title || msg || 'Your call';
+      } else if (owner === 'opp') {
+        const oppName = getOpponentName();
+        promptText = oppName ? `${oppName} is deciding` : 'Opponent is deciding';
+      }
+      if (promptText) {
+        if (promptEl.textContent !== promptText) promptEl.textContent = promptText;
+        promptEl.hidden = false;
+      } else {
+        promptEl.hidden = true;
+      }
+    }
+
+    // Mirror Endstep's live match clocks & optional idle timeout countdown
+    const timersRow = hud.querySelector('.upkeep-phud-timers');
+    const meClockCell = hud.querySelector('.upkeep-phud-clock--me');
+    const oppClockCell = hud.querySelector('.upkeep-phud-clock--opp');
+    const idleClockCell = hud.querySelector('.upkeep-phud-clock--idle');
+
+    const meClockNode = document.querySelector('[data-testid="clock-me"]');
+    const oppClockNode = document.querySelector('[data-testid="clock-opp"]');
+    const idleNode = document.querySelector('[data-testid="idle-timeout-banner"]');
+    const idleRemNode = idleNode?.querySelector('[data-testid="idle-timeout-remaining"]');
+
+    const syncClockCell = (cell, valNode) => {
+      if (!cell) return false;
+      const text = (valNode?.textContent || '').trim();
+      if (!text) {
+        cell.hidden = true;
+        return false;
+      }
+      const row = valNode.closest('.match-clock-row, [role="timer"]');
+      const running = row?.getAttribute('data-running') === 'true' ? 'true' : 'false';
+      const low = row?.getAttribute('data-low') === 'true' || row?.getAttribute('data-flagged') === 'true' ? 'true' : 'false';
+      const valSpan = cell.querySelector('.upkeep-phud-clock-val');
+      if (valSpan && valSpan.textContent !== text) valSpan.textContent = text;
+      if (cell.dataset.running !== running) cell.dataset.running = running;
+      if (cell.dataset.low !== low) cell.dataset.low = low;
+      cell.hidden = false;
+      return true;
+    };
+
+    const hasMeClock = syncClockCell(meClockCell, meClockNode);
+    const hasOppClock = syncClockCell(oppClockCell, oppClockNode);
+    let hasIdle = false;
+    if (idleClockCell) {
+      const idleText = (idleRemNode?.textContent || '').trim();
+      if (idleText) {
+        const valSpan = idleClockCell.querySelector('.upkeep-phud-clock-val');
+        if (valSpan && valSpan.textContent !== idleText) valSpan.textContent = idleText;
+        const isUrgent = idleNode?.getAttribute('data-urgent') === 'true' ? 'true' : 'false';
+        if (idleClockCell.dataset.low !== isUrgent) idleClockCell.dataset.low = isUrgent;
+        idleClockCell.hidden = false;
+        hasIdle = true;
+      } else {
+        idleClockCell.hidden = true;
+      }
+    }
+
+    if (timersRow) {
+      timersRow.hidden = !(hasMeClock || hasOppClock || hasIdle);
+    }
+
+    // Keep within viewport if window resized while not dragging
+    if (hud.dataset.dragging !== 'true') {
+      const rect = hud.getBoundingClientRect();
+      if (rect.width > 0) {
+        const clamped = clampPriorityHudToViewport(hud, rect.left, rect.top);
+        const nextL = `${clamped.left}px`;
+        const nextT = `${clamped.top}px`;
+        if (hud.style.left !== nextL) hud.style.left = nextL;
+        if (hud.style.top !== nextT) hud.style.top = nextT;
+      }
+    }
+  }
+
+  function measureDecisionNaturalHeight(activeSurface) {
+    if (!activeSurface) return 0;
+    const bannerEl = activeSurface.querySelector('.wr-ds-banner');
+    const bodyEl = activeSurface.querySelector('.wr-ds-body');
+    const bannerH = bannerEl
+      ? Math.max(24, Math.ceil(bannerEl.getBoundingClientRect().height || 28))
+      : 28;
+
+    if (!bodyEl) {
+      return activeSurface.scrollHeight > 0 ? Math.ceil(activeSurface.scrollHeight) + 6 : 0;
+    }
+
+    const bodyStyle = window.getComputedStyle(bodyEl);
+    const padTop = parseFloat(bodyStyle.paddingTop) || 9;
+    const padBottom = parseFloat(bodyStyle.paddingBottom) || 9;
+    const rowGap = parseFloat(bodyStyle.rowGap) || 0;
+
+    let childrenSum = 0;
+    let visibleCount = 0;
+    let firstTop = null;
+    let lastBottom = null;
+
+    for (const ch of Array.from(bodyEl.children)) {
+      const cr = ch.getBoundingClientRect();
+      if (cr.height <= 0) continue;
+      const cs = window.getComputedStyle(ch);
+      const mt = parseFloat(cs.marginTop) || 0;
+      const mb = parseFloat(cs.marginBottom) || 0;
+      childrenSum += Math.ceil(cr.height + mt + mb);
+      visibleCount += 1;
+      const topEdge = cr.top - mt;
+      const bottomEdge = cr.bottom + mb;
+      if (firstTop === null || topEdge < firstTop) firstTop = topEdge;
+      if (lastBottom === null || bottomEdge > lastBottom) lastBottom = bottomEdge;
+    }
+
+    const spanFromEdges =
+      firstTop !== null && lastBottom !== null && lastBottom > firstTop
+        ? Math.ceil(lastBottom - firstTop)
+        : 0;
+    const sumWithGaps = visibleCount > 0 ? childrenSum + Math.ceil(rowGap * Math.max(0, visibleCount - 1)) : 0;
+    const childrenNaturalBody = Math.max(spanFromEdges, sumWithGaps) + Math.ceil(padTop + padBottom);
+    const overflowScrollBody = bodyEl.scrollHeight > bodyEl.clientHeight + 2 ? Math.ceil(bodyEl.scrollHeight) : 0;
+    const bodyNeeded = Math.max(childrenNaturalBody, overflowScrollBody);
+
+    if (bodyNeeded > 0) {
+      return bannerH + bodyNeeded + 6;
+    }
+    return bodyEl.scrollHeight > 0 ? bannerH + Math.ceil(bodyEl.scrollHeight) + 6 : 0;
+  }
+
+  function buildDecisionFingerprint(activeSurface, railWidth, totalSharedSpace) {
+    if (!activeSurface) return `none|${Math.round(railWidth)}|${totalSharedSpace}`;
+    const title = (activeSurface.querySelector('.wr-ds-title')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const msg = (activeSurface.querySelector('.wr-ds-message')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const btnCount = activeSurface.querySelectorAll('button').length;
+    const inputCount = activeSurface.querySelectorAll('input, [role="checkbox"], [role="radio"], [role="option"]').length;
+    const actionsText = (activeSurface.querySelector('.wr-ds-actions')?.textContent || '').replace(/\s+/g, ' ').trim();
+    const isComplex = activeSurface.dataset.upkeepComplexDecision === 'true' ? '1' : '0';
+    return [
+      title,
+      msg,
+      actionsText.length,
+      btnCount,
+      inputCount,
+      isComplex,
+      Math.round(railWidth),
+      totalSharedSpace,
+    ].join('|');
+  }
+
+  function setRootPropIfChanged(root, prop, val) {
+    if (root.style.getPropertyValue(prop) !== val) {
+      root.style.setProperty(prop, val);
     }
   }
 
@@ -3039,11 +3436,13 @@
     if (!isLogDocked) {
       root.dataset.upkeepLogsDocked = 'false';
       root.dataset.upkeepLogSqueezed = 'false';
+      lastDecisionFingerprint = '';
+      lastDecisionStableHeight = 0;
       // Game Log is closed or undocked: expand Decision strictly up to the exact space between oppPlate and
       // the non-decision controls below it — NEVER exceeding maxDecisionSpace so oppPlate never blocks the top!
       if (hasPendingControls) {
-        root.style.setProperty('--upkeep-ds-height', `${maxDecisionSpace}px`);
-        root.style.setProperty('--upkeep-ds-max-height', `${maxDecisionSpace}px`);
+        setRootPropIfChanged(root, '--upkeep-ds-height', `${maxDecisionSpace}px`);
+        setRootPropIfChanged(root, '--upkeep-ds-max-height', `${maxDecisionSpace}px`);
       }
       return;
     }
@@ -3058,33 +3457,8 @@
         activeSurface && activeSurface.dataset.upkeepComplexDecision === 'true'
       );
 
-      // Measure natural content height without latching onto a previously expanded clientHeight
-      let naturalNeeded = 0;
-      if (activeSurface) {
-        const bannerEl = activeSurface.querySelector('.wr-ds-banner');
-        const bodyEl = activeSurface.querySelector('.wr-ds-body');
-        const bannerH = bannerEl
-          ? Math.max(24, Math.ceil(bannerEl.getBoundingClientRect().height || 28))
-          : 28;
-        if (bodyEl) {
-          if (bodyEl.scrollHeight > bodyEl.clientHeight + 2) {
-            naturalNeeded = bannerH + Math.ceil(bodyEl.scrollHeight) + 8;
-          } else {
-            let childrenH = 0;
-            for (const ch of Array.from(bodyEl.children)) {
-              const cr = ch.getBoundingClientRect();
-              childrenH += cr.height > 0 ? Math.ceil(cr.height) : 0;
-            }
-            if (childrenH > 0) {
-              naturalNeeded = bannerH + childrenH + 28;
-            } else if (bodyEl.scrollHeight > 0) {
-              naturalNeeded = bannerH + Math.ceil(bodyEl.scrollHeight) + 8;
-            }
-          }
-        } else if (activeSurface.scrollHeight > 0) {
-          naturalNeeded = Math.ceil(activeSurface.scrollHeight) + 6;
-        }
-      }
+      // Consistent margin- & padding-inclusive measurement (fixes Issue #21 mana-payment jitter)
+      const naturalNeeded = measureDecisionNaturalHeight(activeSurface);
 
       // Reserve room for the docked Event Log when viewport allows, shrinking the log further for
       // complex/input prompts so the full input window stays visible — and NEVER overlapping.
@@ -3106,8 +3480,23 @@
           ? Math.min(maxDecisionSpace, totalSharedSpace)
           : Math.min(maxDecisionCap, Math.max(0, desiredDecision));
 
-      root.style.setProperty('--upkeep-ds-height', `${fixedDecisionHeight}px`);
-      root.style.setProperty('--upkeep-ds-max-height', `${fixedDecisionHeight}px`);
+      // Anti-jitter monotonic stabilizer: while the prompt content & viewport budget are unchanged,
+      // allow height to grow if needed but NEVER oscillate back down frame-to-frame (Issue #21).
+      const promptFp = buildDecisionFingerprint(activeSurface, railRect.width, totalSharedSpace);
+      const upperBound = totalSharedSpace < 190 ? Math.min(maxDecisionSpace, totalSharedSpace) : maxDecisionCap;
+      if (promptFp === lastDecisionFingerprint && lastDecisionStableHeight > 0) {
+        fixedDecisionHeight = Math.min(upperBound, Math.max(fixedDecisionHeight, lastDecisionStableHeight));
+        lastDecisionStableHeight = fixedDecisionHeight;
+      } else {
+        lastDecisionFingerprint = promptFp;
+        lastDecisionStableHeight = fixedDecisionHeight;
+      }
+
+      setRootPropIfChanged(root, '--upkeep-ds-height', `${fixedDecisionHeight}px`);
+      setRootPropIfChanged(root, '--upkeep-ds-max-height', `${fixedDecisionHeight}px`);
+    } else {
+      lastDecisionFingerprint = '';
+      lastDecisionStableHeight = 0;
     }
 
     // Strict zero-overlap invariant: logTop + availHeight <= expectedDecisionTop - LOG_DECISION_GAP
@@ -3125,12 +3514,13 @@
     const logWidth = Math.max(140, Math.round(railRect.width - 12));
 
     lastValidLogGeom = { left: logLeft, top: topY, width: logWidth, height: availHeight };
-    root.dataset.upkeepLogsDocked = 'true';
-    root.dataset.upkeepLogSqueezed = availHeight < 48 ? 'true' : 'false';
-    root.style.setProperty('--upkeep-log-left', `${logLeft}px`);
-    root.style.setProperty('--upkeep-log-top', `${topY}px`);
-    root.style.setProperty('--upkeep-log-width', `${logWidth}px`);
-    root.style.setProperty('--upkeep-log-height', `${availHeight}px`);
+    if (root.dataset.upkeepLogsDocked !== 'true') root.dataset.upkeepLogsDocked = 'true';
+    const nextSqueezed = availHeight < 48 ? 'true' : 'false';
+    if (root.dataset.upkeepLogSqueezed !== nextSqueezed) root.dataset.upkeepLogSqueezed = nextSqueezed;
+    setRootPropIfChanged(root, '--upkeep-log-left', `${logLeft}px`);
+    setRootPropIfChanged(root, '--upkeep-log-top', `${topY}px`);
+    setRootPropIfChanged(root, '--upkeep-log-width', `${logWidth}px`);
+    setRootPropIfChanged(root, '--upkeep-log-height', `${availHeight}px`);
   }
 
   // ==========================================================================
@@ -3598,6 +3988,8 @@
     const lifeNormal = sanitizeHex(c.lifeNormal, base.lifeNormal);
     const targetBar = sanitizeHex(c.targetBar, base.targetBar);
     const undoButton = sanitizeHex(c.undoButton, base.undoButton);
+    const priorityMe = sanitizeHex(c.priorityMe, base.priorityMe);
+    const priorityOpp = sanitizeHex(c.priorityOpp, base.priorityOpp);
 
     root.dataset.upkeepColorblind = cbMode;
     root.style.setProperty('--upkeep-bf-self-my-turn', bfSelfMyTurn);
@@ -3611,6 +4003,8 @@
     root.style.setProperty('--upkeep-life-normal', lifeNormal);
     root.style.setProperty('--upkeep-target-bar', targetBar);
     root.style.setProperty('--upkeep-undo-button', undoButton);
+    root.style.setProperty('--upkeep-priority-me', priorityMe);
+    root.style.setProperty('--upkeep-priority-opp', priorityOpp);
   }
 
   function applyRootAttributes() {
@@ -3623,6 +4017,7 @@
     root.dataset.upkeepBfStyle = config.battlefieldStyle === 'gradient' ? 'gradient' : 'solid';
     root.dataset.upkeepBfTexture = config.battlefieldTexture !== false ? 'true' : 'false';
     root.dataset.upkeepMtgoTurns = active && config.perPlayerTurnCounter !== false ? 'true' : 'false';
+    root.dataset.upkeepPriorityBar = active && config.priorityPhaseBar ? 'true' : 'false';
     root.style.setProperty('--upkeep-gy-width', `${config.graveyardWidth || 268}px`);
 
     if (active) {
@@ -3636,6 +4031,8 @@
     const root = document.documentElement;
     hideUpkeepTooltip();
     lastValidLogGeom = null;
+    lastDecisionFingerprint = '';
+    lastDecisionStableHeight = 0;
     root.dataset.upkeepLogsDocked = 'false';
     delete root.dataset.upkeepLogSqueezed;
     root.dataset.upkeepGyDocked = 'false';
@@ -3648,6 +4045,8 @@
     delete root.dataset.upkeepMtgoTurns;
     delete root.dataset.upkeepMyAction;
     delete root.dataset.upkeepPriorityHl;
+    delete root.dataset.upkeepPriorityBar;
+    delete root.dataset.upkeepPriorityOwner;
     delete root.dataset.upkeepVignette;
     delete root.dataset.upkeepColorblind;
     delete root.dataset.upkeepBfStyle;
@@ -3678,12 +4077,15 @@
       '--upkeep-life-normal',
       '--upkeep-target-bar',
       '--upkeep-undo-button',
+      '--upkeep-priority-me',
+      '--upkeep-priority-opp',
       '--upkeep-notices-right',
       '--upkeep-notices-top',
     ].forEach((prop) => root.style.removeProperty(prop));
     document.getElementById('upkeep-graveyards-dock')?.remove();
     document.getElementById('upkeep-card-zoom')?.remove();
     document.getElementById('upkeep-tooltip')?.remove();
+    document.getElementById('upkeep-priority-hud')?.remove();
     document.querySelectorAll('.upkeep-life-delta').forEach((n) => n.remove());
     document.querySelectorAll('[data-upkeep-hidden-toast]').forEach((n) => {
       delete n.dataset.upkeepHiddenToast;
@@ -3739,8 +4141,11 @@
     matchStartedAt = Date.now();
     userClosedLog = false;
     userUndockedLog = false;
+    userClosedPriorityHud = false;
     logAutoOpenAttempts = 0;
     lastValidLogGeom = null;
+    lastDecisionFingerprint = '';
+    lastDecisionStableHeight = 0;
     hideUpkeepTooltip();
     prevOppLife = null;
     prevSelfLife = null;
@@ -3782,6 +4187,8 @@
     const root = document.documentElement;
     if (root.dataset.upkeepMyAction !== 'false') root.dataset.upkeepMyAction = 'false';
     if (root.dataset.upkeepVignette) delete root.dataset.upkeepVignette;
+    if (root.dataset.upkeepPriorityOwner) delete root.dataset.upkeepPriorityOwner;
+    document.getElementById('upkeep-priority-hud')?.remove();
   }
 
   function runSync() {
@@ -3811,6 +4218,7 @@
     trackOpenPopoutStates();
     processPendingAutoPopouts();
     suppressPriorityHighlightInSpectate();
+    syncPriorityHud();
   }
 
   function scheduleSync() {
@@ -3829,7 +4237,6 @@
       leftRail,
       topPlate,
       bottomPlate,
-      leftRail?.querySelector('[aria-label="Pending actions"]'),
       document.querySelector('[aria-label="Pass priority shortcuts"]'),
       document.querySelector('.wr-main-col'),
       document.querySelector('.wr-main-col > .wr-resizable-panel'),
@@ -3847,7 +4254,7 @@
       for (const m of mutations) {
         if (
           m.target instanceof Element &&
-          m.target.closest('#upkeep-graveyards-dock, #upkeep-card-zoom, #upkeep-phase-timeline, #upkeep-tooltip')
+          m.target.closest('#upkeep-graveyards-dock, #upkeep-card-zoom, #upkeep-phase-timeline, #upkeep-tooltip, #upkeep-priority-hud')
         ) {
           continue;
         }
@@ -3947,7 +4354,11 @@
       if (changes[STORAGE_KEY]?.newValue) {
         const prevProfile = config.windowPersistence?.activeProfileId;
         const prevScope = config.windowPersistence?.autoSwitchScope;
+        const prevFloatingHud = Boolean(config.floatingPriorityHud);
         config = mergeConfig(changes[STORAGE_KEY].newValue);
+        if (!prevFloatingHud && config.floatingPriorityHud) {
+          userClosedPriorityHud = false;
+        }
         if (
           config.windowPersistence?.activeProfileId !== prevProfile ||
           config.windowPersistence?.autoSwitchScope !== prevScope
