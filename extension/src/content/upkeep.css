@@ -433,6 +433,12 @@ html[data-upkeep-active="true"][data-upkeep-hud="true"] [data-testid="me-life"][
   padding: 1px 6px;
   border-radius: 0;
   line-height: 1.25;
+  opacity: 1;
+  transition: opacity 360ms ease;
+}
+
+.upkeep-life-delta--fading {
+  opacity: 0;
 }
 
 .upkeep-life-delta--neg {

@@ -236,8 +236,25 @@
   let userClosedLog = false;
   let logAutoOpenAttempts = 0;
 
-  let prevOppLife = null;
-  let prevSelfLife = null;
+  const LIFE_DELTA_ACCUM_MS = 2200;
+  const LIFE_DELTA_VISIBLE_MS = 4500;
+  const LIFE_DELTA_FADE_MS = 380;
+
+  function createLifeFeedbackState() {
+    return {
+      lastLife: null,
+      accumDelta: 0,
+      lastChangeTs: 0,
+      lastTurnKey: '',
+      hideTimer: null,
+      removeTimer: null,
+    };
+  }
+
+  const lifeFeedbackState = {
+    opp: createLifeFeedbackState(),
+    self: createLifeFeedbackState(),
+  };
 
   // Per-owner card art & MTG card type cache (populated from WS state/deltas + live DOM)
   const cardMetaCache = {
@@ -3941,32 +3958,139 @@
   // ==========================================================================
   // DIRECT NATIVE PLAYER PLATE ENHANCEMENT (PV DELTA & CRITICAL STATE)
   // ==========================================================================
+  function readAuthoritativeLife(totalEl) {
+    if (!totalEl) return null;
+    const aria = (totalEl.getAttribute('aria-label') || '').trim();
+    if (aria) {
+      if (/unknown/i.test(aria)) return null;
+      const ariaMatch = aria.match(/^(-?\d+)\s+life$/i);
+      if (ariaMatch) {
+        const parsed = parseInt(ariaMatch[1], 10);
+        if (!Number.isNaN(parsed)) return parsed;
+      }
+    }
+    const raw = (totalEl.textContent || '').trim();
+    if (!/^-?\d+$/.test(raw)) return null;
+    const val = parseInt(raw, 10);
+    return Number.isNaN(val) ? null : val;
+  }
+
+  function getLifeTurnKey() {
+    const turnSide = document.documentElement.dataset.upkeepTurn || '';
+    const turnChip = document.querySelector('aside.wr-rail-right .wr-turn-chip, .wr-turn-chip');
+    const rawTurnText = (turnChip?.textContent || '').replace(/\s+/g, ' ').trim();
+    const m = rawTurnText.match(/\b(?:turn\s*|t)(\d+)\b/i);
+    const turnNum = m ? m[1] : wsTurnHistory.size > 0 ? String(wsTurnHistory.size) : '';
+    return `${turnSide}|${turnNum}`;
+  }
+
+  function clearLifeDeltaTimers(state) {
+    if (state.hideTimer) {
+      window.clearTimeout(state.hideTimer);
+      state.hideTimer = null;
+    }
+    if (state.removeTimer) {
+      window.clearTimeout(state.removeTimer);
+      state.removeTimer = null;
+    }
+  }
+
+  function clearPlateLifeDelta(isOpponent, testId) {
+    const state = isOpponent ? lifeFeedbackState.opp : lifeFeedbackState.self;
+    clearLifeDeltaTimers(state);
+    state.accumDelta = 0;
+    state.lastChangeTs = 0;
+    const container = testId ? document.querySelector(`[data-testid="${testId}"]`) : null;
+    container?.querySelector('.upkeep-life-delta')?.remove();
+  }
+
+  function resetAllLifeFeedback() {
+    clearLifeDeltaTimers(lifeFeedbackState.opp);
+    clearLifeDeltaTimers(lifeFeedbackState.self);
+    lifeFeedbackState.opp = createLifeFeedbackState();
+    lifeFeedbackState.self = createLifeFeedbackState();
+    document.querySelectorAll('.upkeep-life-delta').forEach((n) => n.remove());
+  }
+
   function updatePlateLifeFeedback(testId, isOpponent) {
     const container = document.querySelector(`[data-testid="${testId}"]`);
     if (!container) return;
     const totalEl = container.querySelector('.life-total');
     if (!totalEl) return;
 
-    const val = parseInt((totalEl.textContent || '').trim(), 10);
-    if (Number.isNaN(val)) return;
+    const val = readAuthoritativeLife(totalEl);
+    if (val === null) return;
 
     container.dataset.upkeepCritical = val <= 5 ? 'true' : 'false';
 
-    const prev = isOpponent ? prevOppLife : prevSelfLife;
-    if (prev !== null && prev !== val) {
-      const diff = val - prev;
+    const state = isOpponent ? lifeFeedbackState.opp : lifeFeedbackState.self;
+    const now = Date.now();
+    const turnKey = getLifeTurnKey();
+    const turnChanged = Boolean(state.lastTurnKey && turnKey && state.lastTurnKey !== turnKey);
+
+    if (state.lastLife === null) {
+      state.lastLife = val;
+      state.lastTurnKey = turnKey;
+      return;
+    }
+
+    if (val !== state.lastLife) {
+      const stepDiff = val - state.lastLife;
+      const withinBurst =
+        !turnChanged &&
+        state.accumDelta !== 0 &&
+        state.lastChangeTs > 0 &&
+        now - state.lastChangeTs <= LIFE_DELTA_ACCUM_MS;
+
+      state.accumDelta = withinBurst ? state.accumDelta + stepDiff : stepDiff;
+      state.lastLife = val;
+      state.lastChangeTs = now;
+      state.lastTurnKey = turnKey;
+
+      clearLifeDeltaTimers(state);
+
+      if (state.accumDelta === 0) {
+        container.querySelector('.upkeep-life-delta')?.remove();
+        state.lastChangeTs = 0;
+        return;
+      }
+
       let deltaEl = container.querySelector('.upkeep-life-delta');
       if (!deltaEl) {
         deltaEl = document.createElement('span');
         deltaEl.className = 'upkeep-life-delta';
         container.appendChild(deltaEl);
       }
-      deltaEl.textContent = diff > 0 ? `+${diff}` : String(diff);
-      deltaEl.className = `upkeep-life-delta ${diff < 0 ? 'upkeep-life-delta--neg' : 'upkeep-life-delta--pos'}`;
+      const nextText = state.accumDelta > 0 ? `+${state.accumDelta}` : String(state.accumDelta);
+      const nextClass = `upkeep-life-delta ${state.accumDelta < 0 ? 'upkeep-life-delta--neg' : 'upkeep-life-delta--pos'}`;
+      if (deltaEl.textContent !== nextText) deltaEl.textContent = nextText;
+      if (deltaEl.className !== nextClass) deltaEl.className = nextClass;
+
+      state.hideTimer = window.setTimeout(() => {
+        state.hideTimer = null;
+        const liveContainer = document.querySelector(`[data-testid="${testId}"]`);
+        const liveBadge = liveContainer?.querySelector('.upkeep-life-delta');
+        if (liveBadge) liveBadge.classList.add('upkeep-life-delta--fading');
+        state.removeTimer = window.setTimeout(() => {
+          state.removeTimer = null;
+          state.accumDelta = 0;
+          state.lastChangeTs = 0;
+          const curContainer = document.querySelector(`[data-testid="${testId}"]`);
+          curContainer?.querySelector('.upkeep-life-delta')?.remove();
+        }, LIFE_DELTA_FADE_MS);
+      }, LIFE_DELTA_VISIBLE_MS);
+      return;
     }
 
-    if (isOpponent) prevOppLife = val;
-    else prevSelfLife = val;
+    // No life change on this frame: clear any stale delta left over from a previous turn
+    if (turnChanged) {
+      state.lastTurnKey = turnKey;
+      if (state.accumDelta !== 0 && now - state.lastChangeTs >= 600) {
+        clearPlateLifeDelta(isOpponent, testId);
+      }
+    } else if (!state.lastTurnKey && turnKey) {
+      state.lastTurnKey = turnKey;
+    }
   }
 
   // ==========================================================================
@@ -4086,7 +4210,7 @@
     document.getElementById('upkeep-card-zoom')?.remove();
     document.getElementById('upkeep-tooltip')?.remove();
     document.getElementById('upkeep-priority-hud')?.remove();
-    document.querySelectorAll('.upkeep-life-delta').forEach((n) => n.remove());
+    resetAllLifeFeedback();
     document.querySelectorAll('[data-upkeep-hidden-toast]').forEach((n) => {
       delete n.dataset.upkeepHiddenToast;
     });
@@ -4147,8 +4271,7 @@
     lastDecisionFingerprint = '';
     lastDecisionStableHeight = 0;
     hideUpkeepTooltip();
-    prevOppLife = null;
-    prevSelfLife = null;
+    resetAllLifeFeedback();
     playableCardIds.clear();
     selectableCardIds.clear();
     wsTurnHistory.clear();
@@ -4254,7 +4377,7 @@
       for (const m of mutations) {
         if (
           m.target instanceof Element &&
-          m.target.closest('#upkeep-graveyards-dock, #upkeep-card-zoom, #upkeep-phase-timeline, #upkeep-tooltip, #upkeep-priority-hud')
+          m.target.closest('#upkeep-graveyards-dock, #upkeep-card-zoom, #upkeep-phase-timeline, #upkeep-tooltip, #upkeep-priority-hud, .upkeep-life-delta')
         ) {
           continue;
         }
