@@ -141,6 +141,7 @@
 
   const GRAVEYARD_LAYOUT_OPTIONS = [
     { id: 'stacked', label: 'Stacked (Compact)' },
+    { id: 'compact2', label: 'Compact 2-Column' },
     { id: 'grid', label: '2-Column Grid' },
   ];
 
@@ -470,8 +471,11 @@
   }
 
   function syncGraveyardLayoutButtons() {
+    const activeLayout = ['stacked', 'compact2', 'grid'].includes(current.graveyardLayout)
+      ? current.graveyardLayout
+      : 'stacked';
     gyLayoutButtonRefs.forEach((btn, id) => {
-      const active = (current.graveyardLayout === 'grid' ? 'grid' : 'stacked') === id;
+      const active = activeLayout === id;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     });
@@ -1162,7 +1166,9 @@
         battlefieldTexture: saved.battlefieldTexture !== false,
         hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
         timelinePosition: saved.timelinePosition === 'above-hand' ? 'above-hand' : 'midline',
-        graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+        graveyardLayout: ['stacked', 'compact2', 'grid'].includes(saved.graveyardLayout)
+          ? saved.graveyardLayout
+          : 'stacked',
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
         colors: mergedColors,

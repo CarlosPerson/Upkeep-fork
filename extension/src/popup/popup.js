@@ -141,6 +141,7 @@
     battlefieldTexture: true,
     hidePermanentAbilityGlow: false,
     graveyardLayout: 'stacked',
+    slimRightRail: false,
     graveyardAutoScroll: false,
     graveyardGroupDuplicates: false,
     perPlayerTurnCounter: true,
@@ -624,7 +625,7 @@
       `stackAnchor=${Boolean(current.anchorStackTopLeft)}`,
       `persistWin=${Boolean(current.windowPersistence?.enabled)}`,
       `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}${current.hidePermanentAbilityGlow ? '+noglow' : ''}`,
-      `gy=${current.graveyardLayout === 'grid' ? 'grid' : 'stacked'}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}`,
+      `gy=${current.graveyardLayout}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}${current.graveyardAutoScroll ? '+scroll' : ''}${current.slimRightRail ? '+slim' : ''}`,
       `mtgoTurns=${Boolean(current.perPlayerTurnCounter)}`,
       `prio=${current.priorityHighlight || 'panel'}${current.priorityPhaseBar ? '+bar' : ''}${current.floatingPriorityHud ? '+hud' : ''}`,
       `palette=${current.colorblindMode || 'none'}`,
@@ -1150,7 +1151,10 @@
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
         hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
-        graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+        graveyardLayout: ['stacked', 'compact2', 'grid'].includes(saved.graveyardLayout)
+          ? saved.graveyardLayout
+          : 'stacked',
+        slimRightRail: saved.slimRightRail === true,
         graveyardAutoScroll: saved.graveyardAutoScroll === true,
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
@@ -1195,6 +1199,7 @@
     bindCheck('toggle-hide-perm-glow', 'hidePermanentAbilityGlow');
     bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
     bindCheck('toggle-gy-autoscroll', 'graveyardAutoScroll');
+    bindCheck('toggle-slim-rail', 'slimRightRail');
     bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
     bindCheck('toggle-priority-bar', 'priorityPhaseBar');
     bindCheck('toggle-priority-hud', 'floatingPriorityHud');
@@ -1219,9 +1224,13 @@
 
     const gyLayoutSelect = document.getElementById('select-gy-layout');
     if (gyLayoutSelect) {
-      gyLayoutSelect.value = current.graveyardLayout === 'grid' ? 'grid' : 'stacked';
+      gyLayoutSelect.value = ['stacked', 'compact2', 'grid'].includes(current.graveyardLayout)
+        ? current.graveyardLayout
+        : 'stacked';
       gyLayoutSelect.addEventListener('change', () => {
-        current.graveyardLayout = gyLayoutSelect.value === 'grid' ? 'grid' : 'stacked';
+        current.graveyardLayout = ['stacked', 'compact2', 'grid'].includes(gyLayoutSelect.value)
+          ? gyLayoutSelect.value
+          : 'stacked';
         save();
       });
     }
