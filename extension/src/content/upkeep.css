@@ -2183,12 +2183,22 @@ html[data-upkeep-active="true"][data-upkeep-hide-toasts="true"] [data-upkeep-hid
  *       (100% native click, right-click yield popup, stops, tooltips, zero delta)
  * ============================================================================ */
 
-html[data-upkeep-active="true"][data-upkeep-timeline="true"] .wr-main-col > [style*="--gradient-midline"] {
+html[data-upkeep-active="true"][data-upkeep-timeline="true"]:not([data-upkeep-timeline-pos="above-hand"]) .wr-main-col > [style*="--gradient-midline"] {
   height: 46px !important;
   min-height: 46px !important;
   background-image: none !important;
   background-color: var(--upkeep-bg-void) !important;
   flex-shrink: 0 !important;
+}
+
+/* Reserve exact 46px strip directly above the hand dock when Phase Timeline is placed above hand (#28) */
+html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-timeline-pos="above-hand"] .wr-main-col > [data-hand-resize-handle],
+html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-timeline-pos="above-hand"] .wr-main-col > .zone-hand {
+  margin-top: 46px !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-timeline-pos="above-hand"] .wr-main-col > [data-hand-resize-handle] + .zone-hand {
+  margin-top: 0 !important;
 }
 
 /* Compact Turn & Priority Card at Top of Right Rail */
@@ -2698,9 +2708,18 @@ html[data-upkeep-active="true"][data-upkeep-compact-h="true"] aside.wr-rail-left
   height: 22px;
 }
 
-html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-compact-h="true"] .wr-main-col > [style*="--gradient-midline"] {
+html[data-upkeep-active="true"][data-upkeep-timeline="true"]:not([data-upkeep-timeline-pos="above-hand"])[data-upkeep-compact-h="true"] .wr-main-col > [style*="--gradient-midline"] {
   height: 40px !important;
   min-height: 40px !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-timeline-pos="above-hand"][data-upkeep-compact-h="true"] .wr-main-col > [data-hand-resize-handle],
+html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-timeline-pos="above-hand"][data-upkeep-compact-h="true"] .wr-main-col > .zone-hand {
+  margin-top: 40px !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-timeline-pos="above-hand"][data-upkeep-compact-h="true"] .wr-main-col > [data-hand-resize-handle] + .zone-hand {
+  margin-top: 0 !important;
 }
 
 html[data-upkeep-active="true"][data-upkeep-timeline="true"][data-upkeep-compact-h="true"] aside.wr-rail-right .wr-phase-bar--vertical .wr-pb-rail {
@@ -3269,4 +3288,24 @@ html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-pri
 .upkeep-phud-clock[data-low="true"] .upkeep-phud-clock-val {
   color: #ff6b70;
 }
+
+/* ============================================================================
+ * 13. OPTIONAL REMOVAL OF YELLOW PLAYABLE GLOW ON BATTLEFIELD PERMANENTS (#27)
+ *     Removes Endstep's yellow/gold halo (.card-playable::before) on battlefield
+ *     permanents with activated abilities available, while preserving targeting,
+ *     selection, attacker/blocker, hand, stack, and graveyard cues.
+ * ============================================================================ */
+
+html[data-upkeep-active="true"][data-upkeep-hide-perm-glow="true"] .zone-battlefield .card-playable:not(.state-valid):not(.state-selected):not(.wr-mk-target):not(.wr-mk-target-locked),
+html[data-upkeep-active="true"][data-upkeep-hide-perm-glow="true"] [data-half] .card-playable:not(.state-valid):not(.state-selected):not(.wr-mk-target):not(.wr-mk-target-locked) {
+  --mk-halo-shadow: none !important;
+  box-shadow: none !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-hide-perm-glow="true"] .zone-battlefield .card-playable:not(.state-valid):not(.state-selected):not(.wr-mk-target):not(.wr-mk-target-locked)::before,
+html[data-upkeep-active="true"][data-upkeep-hide-perm-glow="true"] [data-half] .card-playable:not(.state-valid):not(.state-selected):not(.wr-mk-target):not(.wr-mk-target-locked)::before {
+  box-shadow: none !important;
+  display: none !important;
+}
+
 

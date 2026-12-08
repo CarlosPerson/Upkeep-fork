@@ -154,6 +154,16 @@
     { id: false, label: 'Total Turns (Endstep)' },
   ];
 
+  const TIMELINE_POS_OPTIONS = [
+    { id: 'midline', label: 'Midline (Between Boards)' },
+    { id: 'above-hand', label: 'Above Hand' },
+  ];
+
+  const PERM_GLOW_OPTIONS = [
+    { id: false, label: 'Show Glow (Endstep)' },
+    { id: true, label: 'Hide Yellow Glow' },
+  ];
+
   const COLOR_GROUPS = [
     {
       title: 'Battlefield (Turn-Aware)',
@@ -207,6 +217,8 @@
     colorblindMode: 'none',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
+    hidePermanentAbilityGlow: false,
+    timelinePosition: 'midline',
     graveyardLayout: 'stacked',
     graveyardGroupDuplicates: false,
     perPlayerTurnCounter: true,
@@ -224,6 +236,8 @@
   const gyLayoutButtonRefs = new Map();
   const gyGroupButtonRefs = new Map();
   const turnCounterButtonRefs = new Map();
+  const timelinePosButtonRefs = new Map();
+  const permGlowButtonRefs = new Map();
   const wpEnabledButtonRefs = new Map();
   const wpScopeButtonRefs = new Map();
   let statusTimer = null;
@@ -549,6 +563,72 @@
     });
 
     syncTurnCounterButtons();
+  }
+
+  function syncTimelinePosButtons() {
+    const activePos = current.timelinePosition === 'above-hand' ? 'above-hand' : 'midline';
+    timelinePosButtonRefs.forEach((btn, id) => {
+      const active = activePos === id;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderTimelinePosBar() {
+    const bar = document.getElementById('timeline-pos-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    timelinePosButtonRefs.clear();
+
+    TIMELINE_POS_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.timelinePosition = opt.id;
+        syncTimelinePosButtons();
+        persist(`Phase timeline position set to ${opt.label}.`);
+      });
+      bar.appendChild(btn);
+      timelinePosButtonRefs.set(opt.id, btn);
+    });
+
+    syncTimelinePosButtons();
+  }
+
+  function syncPermGlowButtons() {
+    const hidden = Boolean(current.hidePermanentAbilityGlow);
+    permGlowButtonRefs.forEach((btn, val) => {
+      const active = hidden === val;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  function renderPermGlowBar() {
+    const bar = document.getElementById('perm-glow-bar');
+    if (!bar) return;
+    while (bar.firstChild) bar.removeChild(bar.firstChild);
+    permGlowButtonRefs.clear();
+
+    PERM_GLOW_OPTIONS.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'style-btn';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = opt.label;
+      btn.addEventListener('click', () => {
+        current.hidePermanentAbilityGlow = opt.id;
+        syncPermGlowButtons();
+        persist(opt.id ? 'Permanent activated-ability yellow glow hidden.' : 'Permanent activated-ability glow restored.');
+      });
+      bar.appendChild(btn);
+      permGlowButtonRefs.set(opt.id, btn);
+    });
+
+    syncPermGlowButtons();
   }
 
   function renderColorGroups() {
@@ -1080,6 +1160,8 @@
         colorblindMode: mode,
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
+        hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
+        timelinePosition: saved.timelinePosition === 'above-hand' ? 'above-hand' : 'midline',
         graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
@@ -1099,6 +1181,8 @@
     renderGraveyardLayoutBar();
     renderGraveyardGroupBar();
     renderTurnCounterBar();
+    renderTimelinePosBar();
+    renderPermGlowBar();
 
     renderPresets();
     renderBattlefieldStyles();

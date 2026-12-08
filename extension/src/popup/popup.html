@@ -76,8 +76,15 @@
         <div class="settings-col">
           <div class="section-label">Layout &amp; Panels</div>
           <label class="row">
-            <span>Horizontal Phase Timeline (midline)</span>
+            <span>Horizontal Phase Timeline</span>
             <input type="checkbox" id="toggle-timeline" />
+          </label>
+          <label class="select-row" for="select-timeline-pos" id="timeline-pos-row" title="Place the horizontal phase timeline along the battlefield midline or directly above your hand">
+            <span>Timeline position</span>
+            <select id="select-timeline-pos" class="select-input">
+              <option value="midline">Midline</option>
+              <option value="above-hand">Above hand</option>
+            </select>
           </label>
           <label class="row">
             <span>Dual Graveyards in right rail (Opp + You)</span>
@@ -142,6 +149,10 @@
           <label class="row">
             <span>Subtle battlefield texture</span>
             <input type="checkbox" id="toggle-bf-texture" />
+          </label>
+          <label class="row" title="Remove the yellow glow around battlefield permanents with available activated abilities (keeps targeting, selection, and hand cues)">
+            <span>Hide permanent ability glow</span>
+            <input type="checkbox" id="toggle-hide-perm-glow" />
           </label>
           <label class="select-row" for="select-gy-layout">
             <span>Graveyard</span>

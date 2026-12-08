@@ -126,6 +126,7 @@
   const DEFAULTS = {
     enabled: true,
     showMidlineTimeline: true,
+    timelinePosition: 'midline',
     autoOpenLogsLeft: true,
     alwaysShowOpponentGraveyard: true,
     hideActionToasts: true,
@@ -137,6 +138,7 @@
     colorblindMode: 'none',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
+    hidePermanentAbilityGlow: false,
     graveyardLayout: 'stacked',
     graveyardGroupDuplicates: false,
     perPlayerTurnCounter: true,
@@ -614,12 +616,12 @@
         : 'unknown';
     const flags = [
       `enabled=${Boolean(current.enabled)}`,
-      `timeline=${Boolean(current.showMidlineTimeline)}`,
+      `timeline=${current.showMidlineTimeline ? (current.timelinePosition === 'above-hand' ? 'above-hand' : 'midline') : 'false'}`,
       `dualGY=${Boolean(current.alwaysShowOpponentGraveyard)}`,
       `logsLeft=${Boolean(current.autoOpenLogsLeft)}`,
       `stackAnchor=${Boolean(current.anchorStackTopLeft)}`,
       `persistWin=${Boolean(current.windowPersistence?.enabled)}`,
-      `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}`,
+      `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}${current.hidePermanentAbilityGlow ? '+noglow' : ''}`,
       `gy=${current.graveyardLayout === 'grid' ? 'grid' : 'stacked'}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}`,
       `mtgoTurns=${Boolean(current.perPlayerTurnCounter)}`,
       `prio=${current.priorityHighlight || 'panel'}${current.priorityPhaseBar ? '+bar' : ''}${current.floatingPriorityHud ? '+hud' : ''}`,
@@ -1140,9 +1142,11 @@
       current = {
         ...DEFAULTS,
         ...saved,
+        timelinePosition: saved.timelinePosition === 'above-hand' ? 'above-hand' : 'midline',
         colorblindMode: mode,
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
+        hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
         graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
@@ -1167,8 +1171,16 @@
       });
     };
 
+    const timelinePosSelect = document.getElementById('select-timeline-pos');
+    const timelinePosRow = document.getElementById('timeline-pos-row');
+    const syncTimelinePosRowState = () => {
+      const on = Boolean(current.showMidlineTimeline);
+      if (timelinePosSelect) timelinePosSelect.disabled = !on;
+      if (timelinePosRow) timelinePosRow.style.opacity = on ? '1' : '0.48';
+    };
+
     bindCheck('toggle-enabled', 'enabled', updateEnabledUi);
-    bindCheck('toggle-timeline', 'showMidlineTimeline');
+    bindCheck('toggle-timeline', 'showMidlineTimeline', syncTimelinePosRowState);
     bindCheck('toggle-gy', 'alwaysShowOpponentGraveyard');
     bindCheck('toggle-logs', 'autoOpenLogsLeft');
     bindCheck('toggle-toasts', 'hideActionToasts');
@@ -1176,10 +1188,20 @@
     bindCheck('toggle-hud', 'highContrastHud');
     bindCheck('toggle-zoom', 'enableHoverZoom');
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
+    bindCheck('toggle-hide-perm-glow', 'hidePermanentAbilityGlow');
     bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
     bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
     bindCheck('toggle-priority-bar', 'priorityPhaseBar');
     bindCheck('toggle-priority-hud', 'floatingPriorityHud');
+
+    if (timelinePosSelect) {
+      timelinePosSelect.value = current.timelinePosition === 'above-hand' ? 'above-hand' : 'midline';
+      timelinePosSelect.addEventListener('change', () => {
+        current.timelinePosition = timelinePosSelect.value === 'above-hand' ? 'above-hand' : 'midline';
+        save();
+      });
+    }
+    syncTimelinePosRowState();
 
     const priorityHlSelect = document.getElementById('select-priority-highlight');
     if (priorityHlSelect) {

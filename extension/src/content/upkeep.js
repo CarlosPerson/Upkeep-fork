@@ -156,6 +156,7 @@
   const DEFAULT_CONFIG = {
     enabled: true,
     showMidlineTimeline: true,
+    timelinePosition: 'midline', // 'midline' | 'above-hand'
     autoOpenLogsLeft: true,
     alwaysShowOpponentGraveyard: true,
     hideActionToasts: true,
@@ -165,6 +166,7 @@
     colorblindMode: 'none',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
+    hidePermanentAbilityGlow: false, // Remove yellow glow on battlefield permanents with activated abilities (#27)
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
     graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
     // Cue while you have priority / a pending decision: 'frame' | 'panel' | 'board' | 'panel-board' | 'off',
@@ -640,9 +642,11 @@
     return {
       ...DEFAULT_CONFIG,
       ...saved,
+      timelinePosition: saved.timelinePosition === 'above-hand' ? 'above-hand' : 'midline',
       colorblindMode: cbMode,
       battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: saved.battlefieldTexture !== false,
+      hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
       graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
       perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
@@ -3666,21 +3670,56 @@
     const root = document.documentElement;
     const nativePhaseBar = document.querySelector('aside.wr-rail-right .wr-phase-bar--vertical');
     const nativeRail = nativePhaseBar?.querySelector('.wr-pb-rail');
+
+    if (!config.enabled || !config.showMidlineTimeline || !isGameRoute() || !nativePhaseBar || !nativeRail) {
+      root.dataset.upkeepTimeline = 'false';
+      delete root.dataset.upkeepTimelinePos;
+      return;
+    }
+
+    const pos = config.timelinePosition === 'above-hand' ? 'above-hand' : 'midline';
     const midline = document.querySelector('.wr-main-col > [style*="--gradient-midline"]');
 
-    if (!config.enabled || !config.showMidlineTimeline || !isGameRoute() || !nativePhaseBar || !nativeRail || !midline) {
+    if (pos === 'above-hand') {
+      const mainCol = document.querySelector('.wr-main-col');
+      const handAnchor =
+        document.querySelector('.wr-main-col > [data-hand-resize-handle]') ||
+        document.querySelector('.wr-main-col > .zone-hand');
+      if (mainCol && handAnchor) {
+        root.dataset.upkeepTimeline = 'true';
+        root.dataset.upkeepTimelinePos = 'above-hand';
+        const tlHeight = root.dataset.upkeepCompactH === 'true' ? 40 : 46;
+        const colRect = mainCol.getBoundingClientRect();
+        const anchorRect = handAnchor.getBoundingClientRect();
+        if (colRect.width > 120 && anchorRect.top > 0) {
+          setRootPropIfChanged(root, '--upkeep-tl-left', `${Math.round(colRect.left)}px`);
+          setRootPropIfChanged(root, '--upkeep-tl-top', `${Math.max(0, Math.round(anchorRect.top - tlHeight))}px`);
+          setRootPropIfChanged(root, '--upkeep-tl-width', `${Math.round(colRect.width)}px`);
+        }
+        return;
+      }
+      if (!midline) {
+        root.dataset.upkeepTimeline = 'false';
+        delete root.dataset.upkeepTimelinePos;
+        return;
+      }
+    }
+
+    if (!midline) {
       root.dataset.upkeepTimeline = 'false';
+      delete root.dataset.upkeepTimelinePos;
       return;
     }
 
     root.dataset.upkeepTimeline = 'true';
+    root.dataset.upkeepTimelinePos = 'midline';
 
-    // Lock the REAL Endstep .wr-pb-rail pixel-for-pixel onto the reserved 36px battlefield midline
+    // Lock the REAL Endstep .wr-pb-rail pixel-for-pixel onto the reserved battlefield midline
     const rect = midline.getBoundingClientRect();
     if (rect.width > 120 && rect.height >= 20) {
-      root.style.setProperty('--upkeep-tl-left', `${Math.round(rect.left)}px`);
-      root.style.setProperty('--upkeep-tl-top', `${Math.round(rect.top)}px`);
-      root.style.setProperty('--upkeep-tl-width', `${Math.round(rect.width)}px`);
+      setRootPropIfChanged(root, '--upkeep-tl-left', `${Math.round(rect.left)}px`);
+      setRootPropIfChanged(root, '--upkeep-tl-top', `${Math.round(rect.top)}px`);
+      setRootPropIfChanged(root, '--upkeep-tl-width', `${Math.round(rect.width)}px`);
     }
   }
 
@@ -4140,6 +4179,7 @@
     root.dataset.upkeepStackAnchor = active && config.anchorStackTopLeft ? 'true' : 'false';
     root.dataset.upkeepBfStyle = config.battlefieldStyle === 'gradient' ? 'gradient' : 'solid';
     root.dataset.upkeepBfTexture = config.battlefieldTexture !== false ? 'true' : 'false';
+    root.dataset.upkeepHidePermGlow = active && config.hidePermanentAbilityGlow ? 'true' : 'false';
     root.dataset.upkeepMtgoTurns = active && config.perPlayerTurnCounter !== false ? 'true' : 'false';
     root.dataset.upkeepPriorityBar = active && config.priorityPhaseBar ? 'true' : 'false';
     root.style.setProperty('--upkeep-gy-width', `${config.graveyardWidth || 268}px`);
@@ -4162,6 +4202,7 @@
     root.dataset.upkeepGyDocked = 'false';
     root.dataset.upkeepHideToasts = 'false';
     root.dataset.upkeepTimeline = 'false';
+    delete root.dataset.upkeepTimelinePos;
     root.dataset.upkeepStackAnchor = 'false';
     delete root.dataset.upkeepSpectate;
     delete root.dataset.upkeepPeekingGy;
@@ -4175,6 +4216,7 @@
     delete root.dataset.upkeepColorblind;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
+    delete root.dataset.upkeepHidePermGlow;
     delete root.dataset.upkeepCompactLeft;
     delete root.dataset.upkeepCompactRight;
     delete root.dataset.upkeepCompactH;
@@ -4364,6 +4406,8 @@
       document.querySelector('.wr-main-col'),
       document.querySelector('.wr-main-col > .wr-resizable-panel'),
       document.querySelector('.wr-main-col > [style*="--gradient-midline"]'),
+      document.querySelector('.wr-main-col > [data-hand-resize-handle]'),
+      document.querySelector('.wr-main-col > .zone-hand'),
       document.querySelector('aside.wr-rail-right'),
     ];
     targets.forEach((el) => {
