@@ -168,6 +168,7 @@
     battlefieldTexture: true,
     hidePermanentAbilityGlow: false, // Remove yellow glow on battlefield permanents with activated abilities (#27)
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
+    graveyardAutoScroll: false, // follow new graveyard cards when the list is already at the bottom
     graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
     // Cue while you have priority / a pending decision: 'frame' | 'panel' | 'board' | 'panel-board' | 'off',
     // or 'half' / 'half-panel': highlight the battlefield half of whoever has priority (+ your decision panel).
@@ -648,6 +649,7 @@
       battlefieldTexture: saved.battlefieldTexture !== false,
       hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+      graveyardAutoScroll: saved.graveyardAutoScroll === true,
       graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
       perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
       priorityHighlight: PRIORITY_HIGHLIGHT_MODES.includes(saved.priorityHighlight)
@@ -2344,9 +2346,9 @@
         })
       : allDisplayCards;
 
-    // Follow new cards (appended at the bottom) only when the list is already scrolled to the
-    // bottom, so browsing older cards is never interrupted by a re-render.
-    const stickToBottom = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <= 4;
+    // Optionally follow new cards (appended at the bottom), only when the list is already scrolled
+    // to the bottom, so browsing older cards is never interrupted by a re-render.
+    const stickToBottom = config.graveyardAutoScroll && listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight <= 4;
 
     listEl.replaceChildren();
 

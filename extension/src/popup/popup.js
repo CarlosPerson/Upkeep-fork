@@ -140,6 +140,7 @@
     battlefieldTexture: true,
     hidePermanentAbilityGlow: false,
     graveyardLayout: 'stacked',
+    graveyardAutoScroll: false,
     graveyardGroupDuplicates: false,
     perPlayerTurnCounter: true,
     priorityHighlight: 'panel',
@@ -1148,6 +1149,7 @@
         battlefieldTexture: saved.battlefieldTexture !== false,
         hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
         graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+        graveyardAutoScroll: saved.graveyardAutoScroll === true,
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
         priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'].includes(saved.priorityHighlight)
@@ -1190,6 +1192,7 @@
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
     bindCheck('toggle-hide-perm-glow', 'hidePermanentAbilityGlow');
     bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
+    bindCheck('toggle-gy-autoscroll', 'graveyardAutoScroll');
     bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
     bindCheck('toggle-priority-bar', 'priorityPhaseBar');
     bindCheck('toggle-priority-hud', 'floatingPriorityHud');
