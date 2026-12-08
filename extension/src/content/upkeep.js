@@ -166,6 +166,7 @@
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
+    slimRightRail: false, // right rail keeps only turn owner, turn and storm; fullscreen moves to the left rail
     graveyardGroupDuplicates: false, // false = preserve exact graveyard order, true = merge duplicates (x2)
     // Cue while you have priority / a pending decision: 'frame' | 'panel' | 'board' | 'panel-board' | 'off',
     // or 'half' / 'half-panel': highlight the battlefield half of whoever has priority (+ your decision panel).
@@ -644,6 +645,7 @@
       battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: saved.battlefieldTexture !== false,
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+      slimRightRail: saved.slimRightRail === true,
       graveyardGroupDuplicates: Boolean(saved.graveyardGroupDuplicates),
       perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
       priorityHighlight: PRIORITY_HIGHLIGHT_MODES.includes(saved.priorityHighlight)
@@ -2178,6 +2180,8 @@
           : compactRight
           ? 'Bottom GY'
           : 'Bottom Player Graveyard';
+      } else if (config.slimRightRail) {
+        titleEl.textContent = owner === 'opp' ? 'Opponent' : 'Yours';
       } else if (compactRight) {
         titleEl.textContent = owner === 'opp' ? 'Opp. GY' : 'Your GY';
       } else {
@@ -2907,6 +2911,16 @@
 
   // Pure attribute toggles on <html>: every highlight is CSS (pseudo-elements on <html> or styles
   // on existing nodes), so no DOM nodes are added and the MutationObserver is never re-triggered.
+  // Slim right rail parks Endstep's fullscreen button at the top-right corner of the left rail.
+  function syncLeftRailEdge() {
+    if (!config.slimRightRail) return;
+    const rail = document.querySelector('aside.wr-rail-left');
+    if (!rail) return;
+    const edge = `${Math.round(rail.getBoundingClientRect().right)}px`;
+    const root = document.documentElement;
+    if (root.style.getPropertyValue('--upkeep-left-rail-right') !== edge) root.style.setProperty('--upkeep-left-rail-right', edge);
+  }
+
   function syncPriorityHighlight() {
     const root = document.documentElement;
     const mode = config.priorityHighlight;
@@ -4138,6 +4152,7 @@
     root.dataset.upkeepSpectate = active && isSpectateRoute() ? 'true' : 'false';
     root.dataset.upkeepHud = active && config.highContrastHud ? 'true' : 'false';
     root.dataset.upkeepStackAnchor = active && config.anchorStackTopLeft ? 'true' : 'false';
+    root.dataset.upkeepSlimRail = config.slimRightRail ? 'true' : 'false';
     root.dataset.upkeepBfStyle = config.battlefieldStyle === 'gradient' ? 'gradient' : 'solid';
     root.dataset.upkeepBfTexture = config.battlefieldTexture !== false ? 'true' : 'false';
     root.dataset.upkeepMtgoTurns = active && config.perPlayerTurnCounter !== false ? 'true' : 'false';
@@ -4173,6 +4188,7 @@
     delete root.dataset.upkeepPriorityOwner;
     delete root.dataset.upkeepVignette;
     delete root.dataset.upkeepColorblind;
+    delete root.dataset.upkeepSlimRail;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
     delete root.dataset.upkeepCompactLeft;
@@ -4331,6 +4347,7 @@
     enhanceAutoPassBar();
     enhanceWaitingCard();
     syncPriorityHighlight();
+    syncLeftRailEdge();
     enhanceDecisionTargetBar();
     syncLogDockGeometry();
     syncStackPanel();

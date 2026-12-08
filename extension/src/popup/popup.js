@@ -135,6 +135,7 @@
     logsWidth: 278,
     graveyardWidth: 268,
     colorblindMode: 'none',
+    slimRightRail: false,
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     graveyardLayout: 'stacked',
@@ -1144,6 +1145,7 @@
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
         graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
+        slimRightRail: saved.slimRightRail === true,
         graveyardGroupDuplicates: saved.graveyardGroupDuplicates === true,
         perPlayerTurnCounter: saved.perPlayerTurnCounter !== false,
         priorityHighlight: ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'].includes(saved.priorityHighlight)
@@ -1177,6 +1179,7 @@
     bindCheck('toggle-zoom', 'enableHoverZoom');
     bindCheck('toggle-bf-texture', 'battlefieldTexture');
     bindCheck('toggle-gy-group', 'graveyardGroupDuplicates');
+    bindCheck('toggle-slim-rail', 'slimRightRail');
     bindCheck('toggle-mtgo-turns', 'perPlayerTurnCounter');
     bindCheck('toggle-priority-bar', 'priorityPhaseBar');
     bindCheck('toggle-priority-hud', 'floatingPriorityHud');

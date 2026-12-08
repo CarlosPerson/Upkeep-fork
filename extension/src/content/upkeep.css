@@ -3270,3 +3270,68 @@ html[data-upkeep-active="true"][data-upkeep-priority-bar="true"][data-upkeep-pri
   color: #ff6b70;
 }
 
+
+/* ============================================================================
+ * SLIM RIGHT RAIL: turn owner + turn + storm only; fullscreen button parked on the left rail.
+ * ============================================================================ */
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] aside.wr-rail-right :is(.wr-turn-player, .wr-priority-badge, .wr-phase-legend) {
+  display: none !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] aside.wr-rail-right .wr-turn-chip {
+  flex-wrap: nowrap !important;
+  padding: 4px 8px !important;
+}
+
+/* The fullscreen row leaves the flow (display: contents) and its button is pinned to the left rail. */
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] aside.wr-rail-right > div:has(> button[aria-label*="fullscreen" i]:only-child) {
+  display: contents !important;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] aside.wr-rail-right button[aria-label*="fullscreen" i] {
+  position: fixed !important;
+  top: 4px !important;
+  left: calc(var(--upkeep-left-rail-right, 208px) - 30px) !important;
+  z-index: 41 !important;
+}
+
+/* Slim graveyard headers: one line with owner, card count and type filters. Header and body are
+ * flattened (display: contents) so title row, filters and list share one grid. */
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] .upkeep-gy-section {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: center;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] :is(.upkeep-gy-header, .upkeep-gy-body) {
+  display: contents;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] :is(.upkeep-gy-meta-row, .upkeep-gy-actions, .upkeep-gy-chevron) {
+  display: none;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] .upkeep-gy-title-row {
+  grid-column: 1;
+  padding: 4px 8px;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] .upkeep-gy-types-strip {
+  grid-column: 2;
+  justify-content: flex-end;
+  padding: 4px 6px 4px 0;
+  border-bottom: none;
+  background: transparent;
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] .upkeep-gy-list {
+  grid-column: 1 / -1;
+  align-self: stretch;
+  min-height: 0;
+  border-top: 1px solid var(--upkeep-border);
+}
+
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] .upkeep-gy-section[data-collapsed="true"] :is(.upkeep-gy-list, .upkeep-gy-types-strip) {
+  display: none;
+}
