@@ -163,6 +163,7 @@
     highContrastHud: true,
     enableHoverZoom: true,
     colorblindMode: 'none',
+    theme: 'upkeep', // 'upkeep' (Obsidian Slate & Matte Gold) | 'endstep' (Endstep's own colors & fonts)
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     graveyardLayout: 'stacked', // 'stacked' | 'grid'
@@ -641,6 +642,7 @@
       ...DEFAULT_CONFIG,
       ...saved,
       colorblindMode: cbMode,
+      theme: saved.theme === 'endstep' ? 'endstep' : 'upkeep',
       battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: saved.battlefieldTexture !== false,
       graveyardLayout: saved.graveyardLayout === 'grid' ? 'grid' : 'stacked',
@@ -4138,6 +4140,7 @@
     root.dataset.upkeepSpectate = active && isSpectateRoute() ? 'true' : 'false';
     root.dataset.upkeepHud = active && config.highContrastHud ? 'true' : 'false';
     root.dataset.upkeepStackAnchor = active && config.anchorStackTopLeft ? 'true' : 'false';
+    root.dataset.upkeepTheme = config.theme === 'endstep' ? 'endstep' : 'upkeep';
     root.dataset.upkeepBfStyle = config.battlefieldStyle === 'gradient' ? 'gradient' : 'solid';
     root.dataset.upkeepBfTexture = config.battlefieldTexture !== false ? 'true' : 'false';
     root.dataset.upkeepMtgoTurns = active && config.perPlayerTurnCounter !== false ? 'true' : 'false';
@@ -4173,6 +4176,7 @@
     delete root.dataset.upkeepPriorityOwner;
     delete root.dataset.upkeepVignette;
     delete root.dataset.upkeepColorblind;
+    delete root.dataset.upkeepTheme;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
     delete root.dataset.upkeepCompactLeft;
