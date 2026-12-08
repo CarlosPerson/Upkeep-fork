@@ -25,6 +25,9 @@
   --upkeep-border: rgba(244, 246, 250, 0.1);
   --upkeep-border-strong: rgba(244, 246, 250, 0.18);
   --upkeep-btn-bg: #232d40;
+  /* Accent for your own graveyard (plate button, dock section). */
+  --upkeep-self-accent: #8cbef5;
+  --upkeep-self-accent-soft: #7caee6;
   --upkeep-btn-bg-hover: #2c3850;
   --upkeep-text-message: #d4dce9;
   --upkeep-text-faint: #6b7588;
@@ -62,6 +65,8 @@ html[data-upkeep-active="true"][data-upkeep-theme="endstep"] {
   --upkeep-border: var(--color-border-subtle, rgba(244, 246, 250, 0.1));
   --upkeep-border-strong: var(--color-border-default, rgba(244, 246, 250, 0.18));
   --upkeep-btn-bg: var(--color-elevated, #232d40);
+  --upkeep-self-accent: var(--color-text-secondary, #bcc5d4);
+  --upkeep-self-accent-soft: var(--color-text-secondary, #bcc5d4);
   --upkeep-btn-bg-hover: var(--color-hover, #2c3850);
   --upkeep-text-message: var(--color-text-secondary, #d4dce9);
   --upkeep-text-faint: var(--color-text-tertiary, #6b7588);
@@ -591,13 +596,13 @@ html[data-upkeep-active="true"] .wr-plate button[data-zone-anchor="opp-graveyard
 }
 
 html[data-upkeep-active="true"] .wr-plate button[data-zone-anchor="my-graveyard"][data-upkeep-has-cards="true"] {
-  border-color: rgba(124, 174, 230, 0.36) !important;
-  background: rgba(124, 174, 230, 0.12) !important;
+  border-color: color-mix(in srgb, var(--upkeep-self-accent-soft) 36%, transparent) !important;
+  background: color-mix(in srgb, var(--upkeep-self-accent-soft) 12%, transparent) !important;
 }
 
 html[data-upkeep-active="true"] .wr-plate button[data-zone-anchor="my-graveyard"][data-upkeep-has-cards="true"] [data-zone-count],
 html[data-upkeep-active="true"] .wr-plate button[data-zone-anchor="my-graveyard"][data-upkeep-has-cards="true"]::after {
-  color: #8cbef5 !important;
+  color: var(--upkeep-self-accent) !important;
 }
 
 /* ============================================================================
@@ -1610,7 +1615,7 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
 }
 
 .upkeep-gy-section[data-owner="self"] {
-  border-color: rgba(124, 174, 230, 0.34);
+  border-color: color-mix(in srgb, var(--upkeep-self-accent-soft) 34%, transparent);
 }
 
 .upkeep-gy-section[data-collapsed="true"] {
@@ -1703,7 +1708,7 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
 }
 
 .upkeep-gy-section[data-owner="self"] .upkeep-gy-count {
-  color: #8cbef5;
+  color: var(--upkeep-self-accent);
 }
 
 .upkeep-gy-actions {
@@ -1855,8 +1860,8 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
 
 .upkeep-gy-section[data-owner="self"] .upkeep-gy-type-tag[data-selected="true"],
 .upkeep-gy-section[data-owner="self"] .upkeep-gy-types-strip[data-active="true"] .upkeep-gy-type-tag[data-selected="true"] {
-  border-color: #8cbef5;
-  background: rgba(124, 174, 230, 0.24);
+  border-color: var(--upkeep-self-accent);
+  background: color-mix(in srgb, var(--upkeep-self-accent-soft) 24%, transparent);
   color: #eaf4ff;
 }
 
@@ -1869,14 +1874,14 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
 }
 
 .upkeep-gy-section[data-owner="self"] .upkeep-gy-card-qty {
-  color: #8cbef5;
-  border-color: rgba(124, 174, 230, 0.5);
+  color: var(--upkeep-self-accent);
+  border-color: color-mix(in srgb, var(--upkeep-self-accent-soft) 50%, transparent);
 }
 
 .upkeep-gy-section[data-owner="self"] .upkeep-gy-row:hover,
 .upkeep-gy-section[data-owner="self"] .upkeep-gy-row:focus-visible {
-  border-color: #8cbef5;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(140, 190, 245, 0.35);
+  border-color: var(--upkeep-self-accent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--upkeep-self-accent) 35%, transparent);
 }
 
 .upkeep-gy-icon-btn[data-active="true"] {
