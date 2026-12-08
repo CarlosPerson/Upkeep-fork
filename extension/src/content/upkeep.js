@@ -164,6 +164,7 @@
     highContrastHud: true,
     enableHoverZoom: true,
     colorblindMode: 'none',
+    theme: 'upkeep', // 'upkeep' (Obsidian Slate & Matte Gold) | 'endstep' (Endstep's own colors & fonts)
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     hidePermanentAbilityGlow: false, // Remove yellow glow on battlefield permanents with activated abilities (#27)
@@ -645,6 +646,7 @@
       ...saved,
       timelinePosition: saved.timelinePosition === 'above-hand' ? 'above-hand' : 'midline',
       colorblindMode: cbMode,
+      theme: saved.theme === 'endstep' ? 'endstep' : 'upkeep',
       battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
       battlefieldTexture: saved.battlefieldTexture !== false,
       hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
@@ -4179,6 +4181,7 @@
     root.dataset.upkeepSpectate = active && isSpectateRoute() ? 'true' : 'false';
     root.dataset.upkeepHud = active && config.highContrastHud ? 'true' : 'false';
     root.dataset.upkeepStackAnchor = active && config.anchorStackTopLeft ? 'true' : 'false';
+    root.dataset.upkeepTheme = config.theme === 'endstep' ? 'endstep' : 'upkeep';
     root.dataset.upkeepBfStyle = config.battlefieldStyle === 'gradient' ? 'gradient' : 'solid';
     root.dataset.upkeepBfTexture = config.battlefieldTexture !== false ? 'true' : 'false';
     root.dataset.upkeepHidePermGlow = active && config.hidePermanentAbilityGlow ? 'true' : 'false';
@@ -4216,6 +4219,7 @@
     delete root.dataset.upkeepPriorityOwner;
     delete root.dataset.upkeepVignette;
     delete root.dataset.upkeepColorblind;
+    delete root.dataset.upkeepTheme;
     delete root.dataset.upkeepBfStyle;
     delete root.dataset.upkeepBfTexture;
     delete root.dataset.upkeepHidePermGlow;

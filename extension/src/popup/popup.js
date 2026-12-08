@@ -136,6 +136,7 @@
     logsWidth: 278,
     graveyardWidth: 268,
     colorblindMode: 'none',
+    theme: 'upkeep',
     battlefieldStyle: 'solid',
     battlefieldTexture: true,
     hidePermanentAbilityGlow: false,
@@ -1145,6 +1146,7 @@
         ...saved,
         timelinePosition: saved.timelinePosition === 'above-hand' ? 'above-hand' : 'midline',
         colorblindMode: mode,
+        theme: saved.theme === 'endstep' ? 'endstep' : 'upkeep',
         battlefieldStyle: saved.battlefieldStyle === 'gradient' ? 'gradient' : 'solid',
         battlefieldTexture: saved.battlefieldTexture !== false,
         hidePermanentAbilityGlow: Boolean(saved.hidePermanentAbilityGlow),
@@ -1285,6 +1287,15 @@
         current.colorblindMode = nextMode;
         current.colors = { ...COLOR_PRESETS[nextMode] };
         syncColorGridUi();
+        save();
+      });
+    }
+
+    const themeSelect = document.getElementById('select-theme');
+    if (themeSelect) {
+      themeSelect.value = current.theme;
+      themeSelect.addEventListener('change', () => {
+        current.theme = themeSelect.value === 'endstep' ? 'endstep' : 'upkeep';
         save();
       });
     }
