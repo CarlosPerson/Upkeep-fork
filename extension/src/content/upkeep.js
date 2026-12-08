@@ -1307,6 +1307,8 @@
     }
   }
 
+  const GRAVEYARD_LAYOUTS = ['stacked', 'compact2', 'grid'];
+  const GRAVEYARD_LAYOUT_ICONS = { stacked: '☰', compact2: '☷', grid: '⊞' };
   const PRIORITY_HIGHLIGHT_MODES = ['frame', 'panel', 'board', 'panel-board', 'half', 'half-panel', 'off'];
 
   const SIDEBOARD_SELECTOR = '[data-testid="sideboard-view"], [data-testid="sideboard-loading"], .es-sb';
@@ -1967,12 +1969,13 @@
       layoutBtn.type = 'button';
       layoutBtn.id = 'upkeep-gy-layout-btn';
       layoutBtn.className = 'upkeep-gy-icon-btn';
-      layoutBtn.title = 'Switch graveyard card layout (Stacked / 2-Column Grid)';
+      layoutBtn.title = 'Switch graveyard card layout (Stacked / Compact 2-Column / 2-Column Grid)';
       layoutBtn.setAttribute('aria-label', 'Switch graveyard card layout');
-      layoutBtn.textContent = config.graveyardLayout === 'grid' ? '⊞' : '☰';
+      layoutBtn.textContent = GRAVEYARD_LAYOUT_ICONS[config.graveyardLayout] || '☰';
       layoutBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        config.graveyardLayout = config.graveyardLayout === 'grid' ? 'stacked' : 'grid';
+        const next = (GRAVEYARD_LAYOUTS.indexOf(config.graveyardLayout) + 1) % GRAVEYARD_LAYOUTS.length;
+        config.graveyardLayout = GRAVEYARD_LAYOUTS[next];
         saveConfigToStorage(config);
         renderGraveyardsDock();
       });
@@ -2303,18 +2306,17 @@
       metaEl.textContent = `${count} card${count > 1 ? 's' : ''} detected`;
     }
 
-    const layoutMode = config.graveyardLayout === 'grid' ? 'grid' : 'stacked';
+    const layoutMode = GRAVEYARD_LAYOUTS.includes(config.graveyardLayout) ? config.graveyardLayout : 'stacked';
     const groupDuplicates = Boolean(config.graveyardGroupDuplicates);
     listEl.dataset.layout = layoutMode;
 
     const layoutBtn = dock.querySelector('#upkeep-gy-layout-btn');
     if (layoutBtn) {
-      layoutBtn.textContent = layoutMode === 'grid' ? '⊞' : '☰';
-      layoutBtn.dataset.active = layoutMode === 'stacked' ? 'true' : 'false';
-      layoutBtn.title =
-        layoutMode === 'stacked'
-          ? 'Graveyard layout: Compact Stack (click for 2-Column Grid)'
-          : 'Graveyard layout: 2-Column Grid (click for Compact Stack)';
+      const layoutLabels = { stacked: 'Compact Stack', compact2: 'Compact 2-Column', grid: '2-Column Grid' };
+      const nextLayout = GRAVEYARD_LAYOUTS[(GRAVEYARD_LAYOUTS.indexOf(layoutMode) + 1) % GRAVEYARD_LAYOUTS.length];
+      layoutBtn.textContent = GRAVEYARD_LAYOUT_ICONS[layoutMode];
+      layoutBtn.dataset.active = layoutMode !== 'grid' ? 'true' : 'false';
+      layoutBtn.title = `Graveyard layout: ${layoutLabels[layoutMode]} (click for ${layoutLabels[nextLayout]})`;
     }
 
     const groupBtn = dock.querySelector('#upkeep-gy-group-btn');

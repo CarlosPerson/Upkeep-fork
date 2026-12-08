@@ -620,7 +620,7 @@
       `stackAnchor=${Boolean(current.anchorStackTopLeft)}`,
       `persistWin=${Boolean(current.windowPersistence?.enabled)}`,
       `bf=${current.battlefieldStyle || 'solid'}${current.battlefieldTexture ? '+tex' : ''}`,
-      `gy=${current.graveyardLayout === 'grid' ? 'grid' : 'stacked'}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}`,
+      `gy=${current.graveyardLayout}${current.graveyardGroupDuplicates ? '+grp' : '+exact'}`,
       `mtgoTurns=${Boolean(current.perPlayerTurnCounter)}`,
       `prio=${current.priorityHighlight || 'panel'}${current.priorityPhaseBar ? '+bar' : ''}${current.floatingPriorityHud ? '+hud' : ''}`,
       `palette=${current.colorblindMode || 'none'}`,
@@ -1192,9 +1192,9 @@
 
     const gyLayoutSelect = document.getElementById('select-gy-layout');
     if (gyLayoutSelect) {
-      gyLayoutSelect.value = current.graveyardLayout === 'grid' ? 'grid' : 'stacked';
+      gyLayoutSelect.value = current.graveyardLayout;
       gyLayoutSelect.addEventListener('change', () => {
-        current.graveyardLayout = gyLayoutSelect.value === 'grid' ? 'grid' : 'stacked';
+        current.graveyardLayout = gyLayoutSelect.value;
         save();
       });
     }

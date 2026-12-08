@@ -1871,6 +1871,8 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
 
 /* Compact Stacked Cascade layout (#11): full-width overlapping card headers + art sliver */
 .upkeep-gy-list[data-layout="stacked"] {
+  /* Row height follows the card width (cqw = 1% of the list width), up to 44px. */
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -1879,8 +1881,8 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
 
 .upkeep-gy-list[data-layout="stacked"] .upkeep-gy-row {
   width: 100%;
-  height: 44px;
-  min-height: 44px;
+  height: min(44px, 14cqw);
+  min-height: min(44px, 14cqw);
   aspect-ratio: auto;
   flex-shrink: 0;
   border-bottom: none;
@@ -1918,6 +1920,34 @@ html[data-upkeep-timeline="false"] #upkeep-graveyards-dock[data-mode="docked"] {
   justify-content: flex-start;
   text-align: left;
   font-size: 11px;
+}
+
+/* Compact 2-column: two overlapping card cascades (row-major flow puts odd cards in column 1,
+ * even cards in column 2). Grid rows are as tall as the visible slice (14% of a card's width, as
+ * in the stacked cascade); each full-size card overflows its row and the next card covers it. */
+/* Container units can't measure the element that declares them, so the section is the container;
+ * its width minus the list's side padding (12px) and column gap (4px) is the two card widths. */
+.upkeep-gy-section:has(> .upkeep-gy-body > .upkeep-gy-list[data-layout="compact2"]) {
+  container-type: inline-size;
+}
+
+.upkeep-gy-list[data-layout="compact2"] {
+  gap: 0 4px;
+  grid-auto-rows: min(44px, calc((100cqw - 16px) * 0.07));
+}
+
+.upkeep-gy-list[data-layout="compact2"] .upkeep-gy-row {
+  align-self: start;
+}
+
+.upkeep-gy-list[data-layout="compact2"] .upkeep-gy-row:nth-child(n + 3) {
+  border-top: 1px solid rgba(244, 246, 250, 0.24);
+  box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.52);
+}
+
+.upkeep-gy-list[data-layout="compact2"] .upkeep-gy-row:hover,
+.upkeep-gy-list[data-layout="compact2"] .upkeep-gy-row:focus-visible {
+  transform: none;
 }
 
 .upkeep-gy-list::-webkit-scrollbar {
