@@ -3386,7 +3386,7 @@ html[data-upkeep-active="true"][data-upkeep-hide-perm-glow="true"] [data-half] .
  * 14. SLIM RIGHT RAIL (#26): turn owner + turn + storm only; fullscreen button
  *     parked on the left rail for more graveyard room.
  * ============================================================================ */
-html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] aside.wr-rail-right :is(.wr-turn-player, .wr-priority-badge, .wr-phase-legend) {
+html[data-upkeep-active="true"][data-upkeep-slim-rail="true"] aside.wr-rail-right :is(.wr-turn-player, .wr-play-draw-chip, .wr-priority-badge, .wr-phase-legend) {
   display: none !important;
 }
 
